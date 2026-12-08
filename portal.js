@@ -346,11 +346,20 @@
     // Public registration strictly creates a Passenger account only; Admin/SuperAdmin assigns other roles manually.
     const role = 'passenger';
     const name = document.getElementById('reg-name').value.trim();
-    const phone = document.getElementById('reg-phone').value.trim();
+    const phoneInput = document.getElementById('reg-phone');
+    const phone = normalizePhone(phoneInput.value);
+    phoneInput.value = phone;
     const email = document.getElementById('reg-email').value.trim().toLowerCase();
     const city = document.getElementById('reg-city').value.trim();
     const pin = (document.getElementById('reg-password').value || '').trim();
     const errEl = document.getElementById('reg-error');
+
+    if (!/^\d{10}$/.test(phone)) {
+      errEl.textContent = 'Mobile number must be exactly 10 digits.';
+      errEl.classList.remove('hidden');
+      phoneInput.focus();
+      return;
+    }
 
     if (!/^\d{6}$/.test(pin)) {
       errEl.textContent = 'Please enter all 6 digits of your numeric PIN.';
@@ -359,7 +368,7 @@
       return;
     }
 
-    const exists = state.users.some(u => u.phone === phone || u.email.toLowerCase() === email);
+    const exists = state.users.some(u => normalizePhone(u.phone) === phone || u.email.toLowerCase() === email);
     if (exists) {
       errEl.textContent = 'An account with this mobile number or email already exists. Please sign in instead.';
       errEl.classList.remove('hidden');
@@ -2075,7 +2084,8 @@
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Mobile Number</label>
-              <input id="adm-usr-phone" type="tel" required placeholder="10-digit mobile"
+              <input id="adm-usr-phone" type="tel" inputmode="numeric" pattern="[0-9]{10}" minlength="10" maxlength="10"
+                oninput="this.value=this.value.replace(/[^0-9]/g,'').slice(0,10)" required placeholder="10-digit mobile"
                 class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
             </div>
             <div>
@@ -2188,10 +2198,18 @@
       return;
     }
     const name = document.getElementById('adm-usr-name').value.trim();
-    const phone = document.getElementById('adm-usr-phone').value.trim();
+    const phoneInput = document.getElementById('adm-usr-phone');
+    const phone = normalizePhone(phoneInput.value);
+    phoneInput.value = phone;
     const email = document.getElementById('adm-usr-email').value.trim().toLowerCase();
     const city = document.getElementById('adm-usr-city').value.trim();
     const pin = (document.getElementById('adm-usr-pass').value || '').trim();
+
+    if (!/^\d{10}$/.test(phone)) {
+      showToast('Mobile number must be exactly 10 digits.', 'error');
+      phoneInput.focus();
+      return;
+    }
 
     if (!/^\d{6}$/.test(pin)) {
       showToast('Please enter all 6 digits of the numeric PIN.', 'error');
@@ -2199,7 +2217,7 @@
       return;
     }
 
-    if (state.users.some(u => u.phone === phone || u.email.toLowerCase() === email)) {
+    if (state.users.some(u => normalizePhone(u.phone) === phone || u.email.toLowerCase() === email)) {
       showToast('A user with this mobile number or email already exists.', 'error');
       return;
     }

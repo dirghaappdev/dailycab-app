@@ -118,6 +118,10 @@ export default function AuthPage() {
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    if (!/^\d{10}$/.test(regPhone)) {
+      setError('Mobile number must be exactly 10 numeric digits.');
+      return;
+    }
     if (!/^\d{6}$/.test(regPassword)) {
       setError('PIN must be exactly 6 numeric digits.');
       return;
@@ -249,7 +253,8 @@ export default function AuthPage() {
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">Mobile Number</label>
-                      <input type="tel" autoComplete="tel" inputMode="tel" required value={regPhone} onChange={(e) => setRegPhone(e.target.value)} placeholder="Mobile Number"
+                      <input type="tel" autoComplete="tel-national" inputMode="numeric" pattern="\d{10}" minLength={10} maxLength={10} required
+                        value={regPhone} onChange={(e) => setRegPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="10-digit mobile"
                         className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
                     </div>
                   </div>

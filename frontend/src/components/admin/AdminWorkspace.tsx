@@ -138,6 +138,10 @@ export default function AdminWorkspace({ activeTab }: Props) {
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) return;
+    if (!/^\d{10}$/.test(newPhone)) {
+      setToast('Mobile number must be exactly 10 digits.');
+      return;
+    }
     await api.createUser(token, {
       role: newRole,
       name: newName,
@@ -388,7 +392,8 @@ export default function AdminWorkspace({ activeTab }: Props) {
               </select>
               <input type="text" required value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Full Name"
                 className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
-              <input type="tel" required value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="Mobile Number"
+              <input type="tel" inputMode="numeric" pattern="\d{10}" minLength={10} maxLength={10} required value={newPhone}
+                onChange={(e) => setNewPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="10-digit Mobile"
                 className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
               <input type="email" required value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="Email Address"
                 className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />

@@ -143,7 +143,7 @@ def test_unified_auth_and_end_to_end_flows():
 
 def test_superadmin_and_passenger_only_signup():
     with TestClient(app) as client:
-        # Non-6-digit PIN is rejected (422)
+        # Non-6-digit PIN or non-10-digit phone is rejected (422)
         bad_reg = client.post(
             "/api/v1/auth/register",
             json={
@@ -155,6 +155,18 @@ def test_superadmin_and_passenger_only_signup():
             },
         )
         assert bad_reg.status_code == 422
+
+        bad_phone = client.post(
+            "/api/v1/auth/register",
+            json={
+                "name": "Bad Phone",
+                "phone": "12345",
+                "email": "badphone@dailycab.co.in",
+                "city": "Pune",
+                "pin": "246810",
+            },
+        )
+        assert bad_phone.status_code == 422
 
         # 1. Public registration ALWAYS creates a passenger (even if role is passed)
         reg = client.post(

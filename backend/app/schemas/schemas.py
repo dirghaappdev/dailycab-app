@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 class RegisterRequest(BaseModel):
     # Public registration ALWAYS creates a passenger; roles are assigned manually by Super Admin / Admin.
     name: str = Field(min_length=2, max_length=120)
-    phone: str = Field(min_length=8, max_length=20)
+    phone: str = Field(pattern=r"^\d{10}$", description="10-digit mobile number")
     email: str = Field(min_length=5, max_length=160)
     city: str = Field(default="")
     pin: str = Field(pattern=r"^\d{6}$", description="6-digit numeric PIN")
@@ -17,7 +17,7 @@ class RegisterRequest(BaseModel):
 class AdminCreateUserRequest(BaseModel):
     role: str = Field(default="passenger", pattern="^(passenger|vendor|helper|admin)$")
     name: str = Field(min_length=2, max_length=120)
-    phone: str = Field(min_length=8, max_length=20)
+    phone: str = Field(pattern=r"^\d{10}$", description="10-digit mobile number")
     email: str = Field(min_length=5, max_length=160)
     city: str = Field(default="")
     pin: str = Field(pattern=r"^\d{6}$", description="6-digit numeric PIN")
