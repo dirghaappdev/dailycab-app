@@ -29,7 +29,7 @@ services:
       SUPERADMIN_NAME: DailyCab Super Admin
       SUPERADMIN_PHONE: "9529657000"
       SUPERADMIN_EMAIL: superadmin@dailycab.co.in
-      SUPERADMIN_PASSWORD: superadmin123
+      SUPERADMIN_PIN: "654321"
       SUPERADMIN_CITY: Shrirampur
     ports:
       - "8000:8000"

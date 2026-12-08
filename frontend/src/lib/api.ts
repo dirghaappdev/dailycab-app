@@ -49,11 +49,11 @@ async function request<T>(
 }
 
 export const api = {
-  // Unified Auth (no role dropdown on login!)
-  login: (identifier: string, password: string) =>
+  // Unified Auth (no role dropdown on login!) — 6-digit PIN + 5-attempt lockout
+  login: (identifier: string, pin: string) =>
     request<{ access_token: string; user: User }>('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ identifier, password }),
+      body: JSON.stringify({ identifier, pin }),
     }),
 
   register: (payload: Record<string, unknown>) =>
@@ -74,6 +74,8 @@ export const api = {
     request<User>('/users', { method: 'POST', body: JSON.stringify(payload) }, token),
   assignUserRole: (token: string, userId: string, payload: Record<string, unknown>) =>
     request<User>(`/users/${userId}/role`, { method: 'PATCH', body: JSON.stringify(payload) }, token),
+  resetUserPin: (token: string, userId: string, new_pin: string) =>
+    request<User>(`/users/${userId}/pin`, { method: 'PATCH', body: JSON.stringify({ new_pin }) }, token),
   deleteUser: (token: string, userId: string) =>
     request<void>(`/users/${userId}`, { method: 'DELETE' }, token),
 

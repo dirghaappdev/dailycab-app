@@ -29,16 +29,20 @@ export default function AuthPage() {
     }
   }, [loading, user, router]);
 
-  const fillDemo = (demoId: string, demoPass = 'password123') => {
+  const fillDemo = (demoId: string, demoPin = '123456') => {
     setMode('login');
     setIdentifier(demoId);
-    setPassword(demoPass);
+    setPassword(demoPin);
     setError('');
   };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    if (!/^\d{6}$/.test(password)) {
+      setError('Please enter a valid 6-digit numeric PIN.');
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await api.login(identifier, password);
@@ -54,6 +58,10 @@ export default function AuthPage() {
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    if (!/^\d{6}$/.test(regPassword)) {
+      setError('PIN must be exactly 6 numeric digits.');
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await api.register({
@@ -61,7 +69,7 @@ export default function AuthPage() {
         phone: regPhone,
         email: regEmail,
         city: regCity,
-        password: regPassword,
+        pin: regPassword,
       });
       setSession(res.access_token, res.user);
       router.push('/dashboard');
@@ -106,15 +114,15 @@ export default function AuthPage() {
             </p>
 
             <div className="p-4 rounded-2xl bg-white border-2 border-blue-200 shadow-sm space-y-2.5">
-              <div className="flex items-center justify-between text-xs">
+              <div className="flex items-center justify-between text-xs flex-wrap gap-1">
                 <span className="font-bold uppercase tracking-wider text-brand-blue">Quick Demo Accounts</span>
-                <span className="text-slate-500">Password: <code className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 font-bold">password123</code></span>
+                <span className="text-slate-500">Demo PIN: <code className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 font-bold">123456</code> • SuperAdmin: <code className="px-1.5 py-0.5 rounded bg-blue-100 text-brand-blueDeep font-bold">654321</code></span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                 <button type="button" onClick={() => fillDemo('9876543210')} className="px-2.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-brand-blue text-xs font-bold">
                   Passenger
                 </button>
-                <button type="button" onClick={() => fillDemo('9529657000', 'superadmin123')} className="px-2.5 py-2 rounded-xl bg-brand-blueDeep hover:bg-brand-blue text-white text-xs font-bold">
+                <button type="button" onClick={() => fillDemo('9529657000', '654321')} className="px-2.5 py-2 rounded-xl bg-brand-blueDeep hover:bg-brand-blue text-white text-xs font-bold">
                   SuperAdmin
                 </button>
                 <button type="button" onClick={() => fillDemo('9529657004')} className="px-2.5 py-2 rounded-xl bg-brand-blue hover:bg-brand-blueDark text-white text-xs font-bold">
@@ -172,15 +180,20 @@ export default function AuthPage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">6-Digit PIN</label>
                     <input
                       type="password"
+                      inputMode="numeric"
+                      pattern="\d{6}"
+                      minLength={6}
+                      maxLength={6}
                       required
                       value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Enter your password"
-                      className="w-full px-3.5 py-3 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900"
+                      onChange={(e) => setPassword(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="Enter 6-digit PIN"
+                      className="w-full px-3.5 py-3 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 tracking-widest"
                     />
+                    <p className="text-[11px] text-slate-500 mt-1">Account locks for 15 mins after 5 wrong PIN attempts.</p>
                   </div>
 
                   {error && (
@@ -215,8 +228,9 @@ export default function AuthPage() {
                       className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
                   </div>
 
-                  <input type="password" required minLength={4} value={regPassword} onChange={(e) => setRegPassword(e.target.value)} placeholder="Password (min 4 chars)"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+                  <input type="password" inputMode="numeric" pattern="\d{6}" minLength={6} maxLength={6} required value={regPassword}
+                    onChange={(e) => setRegPassword(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="Create 6-digit PIN"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 tracking-widest" />
 
                   {error && (
                     <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">{error}</div>

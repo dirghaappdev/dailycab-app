@@ -60,7 +60,7 @@ def seed_database(db: Session) -> None:
                 name=settings.SUPERADMIN_NAME,
                 phone=settings.SUPERADMIN_PHONE,
                 email=settings.SUPERADMIN_EMAIL.strip().lower(),
-                password_hash=get_password_hash(settings.SUPERADMIN_PASSWORD),
+                password_hash=get_password_hash(settings.SUPERADMIN_PIN),
                 city=settings.SUPERADMIN_CITY,
             )
         )
@@ -74,7 +74,7 @@ def seed_database(db: Session) -> None:
     tomorrow = today + timedelta(days=1)
     day_after = today + timedelta(days=2)
     prev_day = today - timedelta(days=2)
-    pw_hash = get_password_hash("password123")
+    pw_hash = get_password_hash("123456")
 
     admin = User(
         id="usr_admin_1",

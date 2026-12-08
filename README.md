@@ -50,7 +50,7 @@ Visit `http://localhost:3000`.
 ---
 
 ## Super Admin Bootstrap (Option 1: `.env` / CLI)
-Every public signup (`POST /api/v1/auth/register`) strictly creates a **Passenger** account. A single **Super Admin** (`superadmin`) manages manual user creation and role assignments (`passenger`, `vendor`, `helper`, `admin`):
+Every public signup (`POST /api/v1/auth/register`) strictly creates a **Passenger** account using a **6-digit numeric PIN**. A single **Super Admin** (`superadmin`, configured via `SUPERADMIN_PIN` in `.env`) manages manual user creation, role assignments (`passenger`, `vendor`, `helper`, `admin`), and PIN resets/unlocks. Failed PIN attempts are locked out after **5 wrong tries** for **15 minutes** (`MAX_PIN_ATTEMPTS=5`, `PIN_LOCKOUT_MINUTES=15`).
 
 ```bash
 cd backend
@@ -58,11 +58,11 @@ cp .env.example .env
 python -m app.cli create-superadmin
 ```
 
-## Demo Accounts (Unified Login — No Role Dropdown)
-| Role | Mobile / Email | Password |
+## Demo Accounts (Unified Login — 6-Digit PIN, No Role Dropdown)
+| Role | Mobile / Email | 6-Digit PIN |
 | :--- | :--- | :--- |
-| **Super Admin** | `9529657000` / `superadmin@dailycab.co.in` | `superadmin123` |
-| **Passenger** | `9876543210` / `passenger@dailycab.co.in` | `password123` |
-| **Admin** | `9529657004` / `admin@dailycab.co.in` | `password123` |
-| **Vendor** | `9123456780` / `vendor@dailycab.co.in` | `password123` |
-| **Helper** | `9988776655` / `helper@dailycab.co.in` | `password123` |
+| **Super Admin** | `9529657000` / `superadmin@dailycab.co.in` | `654321` |
+| **Passenger** | `9876543210` / `passenger@dailycab.co.in` | `123456` |
+| **Admin** | `9529657004` / `admin@dailycab.co.in` | `123456` |
+| **Vendor** | `9123456780` / `vendor@dailycab.co.in` | `123456` |
+| **Helper** | `9988776655` / `helper@dailycab.co.in` | `123456` |

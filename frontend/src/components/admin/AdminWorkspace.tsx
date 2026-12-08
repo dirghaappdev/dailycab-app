@@ -40,6 +40,10 @@ export default function AdminWorkspace({ activeTab }: Props) {
   const [assignVehicleNumber, setAssignVehicleNumber] = useState('');
   const [assignHub, setAssignHub] = useState('');
 
+  // PIN Reset / Unlock Modal State
+  const [resetPinUser, setResetPinUser] = useState<User | null>(null);
+  const [resetPinValue, setResetPinValue] = useState('123456');
+
   // Post Ride Form
   const [rideDate, setRideDate] = useState(() => {
     const d = new Date();
@@ -139,7 +143,7 @@ export default function AdminWorkspace({ activeTab }: Props) {
       phone: newPhone,
       email: newEmail,
       city: newCity,
-      password: newPassword,
+      pin: newPassword,
       vehicle_name: newRole === 'vendor' ? newVehicleName : undefined,
       vehicle_number: newRole === 'vendor' ? newVehicleNumber : undefined,
       assigned_hub: newRole === 'helper' ? newHub : undefined,
@@ -174,6 +178,24 @@ export default function AdminWorkspace({ activeTab }: Props) {
     });
     setToast(`Updated ${editingUser.name} to ${assignRole.toUpperCase()}.`);
     setEditingUser(null);
+    await loadAll();
+  };
+
+  const openResetPinModal = (u: User) => {
+    setResetPinUser(u);
+    setResetPinValue('123456');
+  };
+
+  const handleResetPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token || !resetPinUser) return;
+    if (!/^\d{6}$/.test(resetPinValue)) {
+      setToast('PIN must be exactly 6 numeric digits.');
+      return;
+    }
+    await api.resetUserPin(token, resetPinUser.id, resetPinValue);
+    setToast(`PIN updated and account unlocked for ${resetPinUser.name}.`);
+    setResetPinUser(null);
     await loadAll();
   };
 
@@ -371,8 +393,9 @@ export default function AdminWorkspace({ activeTab }: Props) {
                 className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
               <input type="text" required value={newCity} onChange={(e) => setNewCity(e.target.value)} placeholder="City"
                 className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
-              <input type="password" required minLength={4} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="Initial Password"
-                className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+              <input type="password" inputMode="numeric" pattern="\d{6}" minLength={6} maxLength={6} required value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="6-Digit PIN"
+                className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 tracking-widest" />
             </div>
 
             {newRole === 'vendor' && (
@@ -423,10 +446,16 @@ export default function AdminWorkspace({ activeTab }: Props) {
                       {u.assigned_hub && <div className="text-xs text-brand-blue mt-0.5">Hub: {u.assigned_hub}</div>}
                     </div>
                     {canModify && (
-                      <button type="button" onClick={() => openRoleModal(u)}
-                        className="shrink-0 px-3 py-1.5 rounded-xl btn-cab-green text-xs font-bold">
-                        Assign Role
-                      </button>
+                      <div className="shrink-0 flex flex-col sm:flex-row gap-2">
+                        <button type="button" onClick={() => openRoleModal(u)}
+                          className="px-3 py-1.5 rounded-xl btn-cab-green text-xs font-bold">
+                          Assign Role
+                        </button>
+                        <button type="button" onClick={() => openResetPinModal(u)}
+                          className="px-3 py-1.5 rounded-xl bg-white border border-blue-200 text-brand-blueDeep text-xs font-bold">
+                          Reset PIN
+                        </button>
+                      </div>
                     )}
                   </div>
                 );
@@ -466,6 +495,38 @@ export default function AdminWorkspace({ activeTab }: Props) {
             )}
             <button type="submit" className="w-full py-3 rounded-xl btn-bio-electric text-xs font-bold uppercase">
               Save Assigned Role
+            </button>
+          </form>
+        </div>
+      )}
+
+      {resetPinUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-sky-900/35 p-4">
+          <form onSubmit={handleResetPin} className="futuristic-card rounded-3xl p-6 max-w-md w-full space-y-4">
+            <div className="flex justify-between items-center">
+              <h3 className="text-lg font-bold text-brand-blueDeep">Reset &amp; Unlock PIN: {resetPinUser.name}</h3>
+              <button type="button" onClick={() => setResetPinUser(null)}>✕</button>
+            </div>
+            <p className="text-xs text-slate-600">
+              Setting a new 6-digit PIN immediately clears any 5-attempt lockout timer for {resetPinUser.phone}.
+            </p>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">New 6-Digit Numeric PIN</label>
+              <input
+                type="password"
+                inputMode="numeric"
+                pattern="\d{6}"
+                minLength={6}
+                maxLength={6}
+                required
+                value={resetPinValue}
+                onChange={(e) => setResetPinValue(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="e.g. 123456"
+                className="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm tracking-widest text-slate-900"
+              />
+            </div>
+            <button type="submit" className="w-full py-3 rounded-xl btn-bio-electric text-xs font-bold uppercase">
+              Save PIN &amp; Unlock Account
             </button>
           </form>
         </div>

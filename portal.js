@@ -101,29 +101,63 @@
     helperFields.classList.toggle('hidden', role !== 'helper');
   };
 
-  window.fillDemoLogin = function (phoneOrEmail, pwd = 'password123') {
+  const MAX_PIN_ATTEMPTS = 5;
+  const PIN_LOCKOUT_MS = 15 * 60 * 1000;
+
+  window.fillDemoLogin = function (phoneOrEmail, pin = '123456') {
     switchAuthTab('login');
     document.getElementById('login-identifier').value = phoneOrEmail;
-    document.getElementById('login-password').value = pwd;
+    document.getElementById('login-password').value = pin;
     document.getElementById('login-error').classList.add('hidden');
   };
 
   window.handleLogin = function (e) {
     e.preventDefault();
     const identifier = (document.getElementById('login-identifier').value || '').trim().toLowerCase();
-    const password = document.getElementById('login-password').value || '';
+    const pin = (document.getElementById('login-password').value || '').trim();
     const errEl = document.getElementById('login-error');
 
-    const user = state.users.find(
-      u => (u.phone.toLowerCase() === identifier || u.email.toLowerCase() === identifier) && u.password === password
-    );
-
-    if (!user) {
-      errEl.textContent = 'Invalid mobile/email or password. Try one of the Quick Demo buttons on the left.';
+    if (!/^\d{6}$/.test(pin)) {
+      errEl.textContent = 'Please enter a valid 6-digit numeric PIN.';
       errEl.classList.remove('hidden');
       return;
     }
 
+    const user = state.users.find(
+      u => u.phone.toLowerCase() === identifier || u.email.toLowerCase() === identifier
+    );
+
+    if (!user) {
+      errEl.textContent = 'Account not found. Try one of the Quick Demo buttons on the left.';
+      errEl.classList.remove('hidden');
+      return;
+    }
+
+    const now = Date.now();
+    if (user.lockedUntil && user.lockedUntil > now) {
+      const minsLeft = Math.max(1, Math.ceil((user.lockedUntil - now) / 60000));
+      errEl.textContent = `Too many wrong PIN attempts. Account locked for ${minsLeft} minute(s). Contact Admin to unlock.`;
+      errEl.classList.remove('hidden');
+      return;
+    }
+
+    if (user.password !== pin) {
+      user.failedLoginAttempts = (user.failedLoginAttempts || 0) + 1;
+      if (user.failedLoginAttempts >= MAX_PIN_ATTEMPTS) {
+        user.lockedUntil = now + PIN_LOCKOUT_MS;
+        Store.saveState(state);
+        errEl.textContent = `Account locked for 15 minutes after ${MAX_PIN_ATTEMPTS} failed PIN attempts.`;
+      } else {
+        const remaining = MAX_PIN_ATTEMPTS - user.failedLoginAttempts;
+        Store.saveState(state);
+        errEl.textContent = `Invalid 6-digit PIN. ${remaining} attempt(s) remaining before 15-minute lock.`;
+      }
+      errEl.classList.remove('hidden');
+      return;
+    }
+
+    user.failedLoginAttempts = 0;
+    user.lockedUntil = null;
     errEl.classList.add('hidden');
     state.currentUserId = user.id;
     Store.saveState(state);
@@ -140,8 +174,14 @@
     const phone = document.getElementById('reg-phone').value.trim();
     const email = document.getElementById('reg-email').value.trim().toLowerCase();
     const city = document.getElementById('reg-city').value.trim();
-    const password = document.getElementById('reg-password').value;
+    const pin = (document.getElementById('reg-password').value || '').trim();
     const errEl = document.getElementById('reg-error');
+
+    if (!/^\d{6}$/.test(pin)) {
+      errEl.textContent = 'PIN must be exactly 6 numeric digits.';
+      errEl.classList.remove('hidden');
+      return;
+    }
 
     const exists = state.users.some(u => u.phone === phone || u.email.toLowerCase() === email);
     if (exists) {
@@ -156,7 +196,9 @@
       name,
       phone,
       email,
-      password,
+      password: pin,
+      failedLoginAttempts: 0,
+      lockedUntil: null,
       city,
       createdAt: Store.getOffsetDate(0)
     };
@@ -1870,9 +1912,10 @@
                 class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
             </div>
             <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Initial Password</label>
-              <input id="adm-usr-pass" type="password" required minlength="4" placeholder="Min 4 chars"
-                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Initial 6-Digit PIN</label>
+              <input id="adm-usr-pass" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6"
+                oninput="this.value=this.value.replace(/\D/g,'').slice(0,6)" required placeholder="6-digit PIN"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 tracking-widest">
             </div>
           </div>
 
@@ -1909,6 +1952,7 @@
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
           ${filteredUsers.map(u => {
             const canModify = u.role !== 'superadmin' && (isSuperAdmin || u.role !== 'admin');
+            const isLocked = u.lockedUntil && u.lockedUntil > Date.now();
             return `
               <div class="glass-panel-dark rounded-2xl p-4 flex items-start justify-between gap-3">
                 <div class="min-w-0">
@@ -1917,6 +1961,7 @@
                     <span class="px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${rolePillColors[u.role] || rolePillColors.passenger}">
                       ${escapeHtml(u.role)}
                     </span>
+                    ${isLocked ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-rose-100 text-rose-800 border border-rose-300">LOCKED</span>' : ''}
                   </div>
                   <div class="text-xs text-slate-600 mt-1">${escapeHtml(u.phone)} • ${escapeHtml(u.email)} • ${escapeHtml(u.city || '')}</div>
                   ${u.vehicleName ? `<div class="text-xs text-brand-blue font-semibold mt-0.5">${escapeHtml(u.vehicleName)} (${escapeHtml(u.vehicleNumber || '')})</div>` : ''}
@@ -1927,6 +1972,10 @@
                     <button type="button" onclick="openAssignRoleModal('${u.id}')"
                       class="px-3 py-1.5 rounded-xl btn-cab-green text-xs font-bold">
                       Assign Role
+                    </button>
+                    <button type="button" onclick="openResetPinModal('${u.id}')"
+                      class="px-3 py-1 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-brand-blue text-[11px] font-bold">
+                      ${isLocked ? 'Unlock &amp; Reset PIN' : 'Reset PIN'}
                     </button>
                     ${isSuperAdmin ? `
                       <button type="button" onclick="deleteUserBySuperAdmin('${u.id}')"
@@ -1967,7 +2016,12 @@
     const phone = document.getElementById('adm-usr-phone').value.trim();
     const email = document.getElementById('adm-usr-email').value.trim().toLowerCase();
     const city = document.getElementById('adm-usr-city').value.trim();
-    const password = document.getElementById('adm-usr-pass').value;
+    const pin = (document.getElementById('adm-usr-pass').value || '').trim();
+
+    if (!/^\d{6}$/.test(pin)) {
+      showToast('PIN must be exactly 6 numeric digits.', 'error');
+      return;
+    }
 
     if (state.users.some(u => u.phone === phone || u.email.toLowerCase() === email)) {
       showToast('A user with this mobile number or email already exists.', 'error');
@@ -1980,7 +2034,9 @@
       name,
       phone,
       email,
-      password,
+      password: pin,
+      failedLoginAttempts: 0,
+      lockedUntil: null,
       city,
       createdAt: Store.getOffsetDate(0)
     };
@@ -2092,6 +2148,51 @@
     if (!target || target.role === 'superadmin') return;
     state.users = state.users.filter(u => u.id !== userId);
     showToast(`Removed user ${target.name}.`, 'info');
+    saveAndRender();
+  };
+
+  window.openResetPinModal = function (userId) {
+    const target = state.users.find(u => u.id === userId);
+    if (!target) return;
+    const modalRoot = document.getElementById('modal-root');
+    const modalCard = document.getElementById('modal-card');
+    modalRoot.classList.remove('hidden');
+    modalRoot.classList.add('flex');
+
+    modalCard.innerHTML = `
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-brand-blue">Unlock &amp; Reset 6-Digit PIN</span>
+          <h3 class="font-display font-bold text-xl text-brand-blueDeep">${escapeHtml(target.name)}</h3>
+        </div>
+        <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-blue-50 text-brand-blueDeep flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <form onsubmit="confirmResetUserPin(event, '${target.id}')" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">New 6-Digit PIN</label>
+          <input id="reset-pin-val" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6"
+            oninput="this.value=this.value.replace(/\\D/g,'').slice(0,6)" required placeholder="Enter new 6-digit PIN"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 tracking-widest">
+        </div>
+        <button type="submit" class="w-full py-3 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider">
+          Unlock Account &amp; Save PIN
+        </button>
+      </form>
+    `;
+  };
+
+  window.confirmResetUserPin = function (e, userId) {
+    e.preventDefault();
+    const target = state.users.find(u => u.id === userId);
+    const newPin = (document.getElementById('reset-pin-val').value || '').trim();
+    if (!target || !/^\d{6}$/.test(newPin)) return;
+    target.password = newPin;
+    target.failedLoginAttempts = 0;
+    target.lockedUntil = null;
+    closeModal();
+    showToast(`Account unlocked and 6-digit PIN reset for ${target.name}!`, 'success');
     saveAndRender();
   };
 

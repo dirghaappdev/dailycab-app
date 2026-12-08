@@ -12,6 +12,7 @@ from app.db.models import User
 from app.schemas.schemas import (
     AdminCreateUserRequest,
     AssignUserRoleRequest,
+    ResetUserPinRequest,
     UpdateProfileRequest,
     UserOut,
 )
@@ -108,7 +109,7 @@ def create_user_manually(
         name=payload.name.strip(),
         phone=phone_norm,
         email=email_norm,
-        password_hash=get_password_hash(payload.password),
+        password_hash=get_password_hash(payload.pin),
         city=payload.city.strip(),
         vehicle_name=(payload.vehicle_name or "AC Cab") if payload.role == "vendor" else None,
         vehicle_number=(payload.vehicle_number or "MH 17 XX 0000") if payload.role == "vendor" else None,
@@ -164,6 +165,29 @@ def assign_user_role(
     if payload.is_active is not None:
         target.is_active = payload.is_active
 
+    db.commit()
+    db.refresh(target)
+    return UserOut.model_validate(target)
+
+
+@router.patch("/{user_id}/pin", response_model=UserOut)
+def reset_user_pin(
+    user_id: str,
+    payload: ResetUserPinRequest,
+    actor: User = Depends(require_role("admin", "superadmin")),
+    db: Session = Depends(get_db),
+):
+    target = db.query(User).filter(User.id == user_id).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found")
+    if target.role == "superadmin" and actor.id != target.id:
+        raise HTTPException(status_code=403, detail="Cannot reset Super Admin PIN")
+    if target.role == "admin" and actor.role != "superadmin":
+        raise HTTPException(status_code=403, detail="Only Super Admin can reset Admin PINs")
+
+    target.password_hash = get_password_hash(payload.new_pin)
+    target.failed_login_attempts = 0
+    target.locked_until = None
     db.commit()
     db.refresh(target)
     return UserOut.model_validate(target)

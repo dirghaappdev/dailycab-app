@@ -11,7 +11,7 @@ class RegisterRequest(BaseModel):
     phone: str = Field(min_length=8, max_length=20)
     email: str = Field(min_length=5, max_length=160)
     city: str = Field(default="")
-    password: str = Field(min_length=4, max_length=128)
+    pin: str = Field(pattern=r"^\d{6}$", description="6-digit numeric PIN")
 
 
 class AdminCreateUserRequest(BaseModel):
@@ -20,7 +20,7 @@ class AdminCreateUserRequest(BaseModel):
     phone: str = Field(min_length=8, max_length=20)
     email: str = Field(min_length=5, max_length=160)
     city: str = Field(default="")
-    password: str = Field(min_length=4, max_length=128)
+    pin: str = Field(pattern=r"^\d{6}$", description="6-digit numeric PIN")
     vehicle_name: Optional[str] = None
     vehicle_number: Optional[str] = None
     assigned_hub: Optional[str] = None
@@ -34,10 +34,14 @@ class AssignUserRoleRequest(BaseModel):
     is_active: Optional[bool] = None
 
 
+class ResetUserPinRequest(BaseModel):
+    new_pin: str = Field(pattern=r"^\d{6}$", description="New 6-digit numeric PIN")
+
+
 class LoginRequest(BaseModel):
     # Strictly NO role dropdown / role parameter on login!
     identifier: str = Field(min_length=3, max_length=160, description="Phone number or email")
-    password: str = Field(min_length=1, max_length=128)
+    pin: str = Field(pattern=r"^\d{6}$", description="6-digit numeric PIN")
 
 
 class UserOut(BaseModel):

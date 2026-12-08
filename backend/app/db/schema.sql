@@ -43,6 +43,9 @@ CREATE TABLE IF NOT EXISTS users (
   seat_rate_to_admin INTEGER DEFAULT 120,
   -- Helper specific fields
   assigned_hub VARCHAR(160),
+  -- PIN brute-force protection
+  failed_login_attempts INTEGER NOT NULL DEFAULT 0,
+  locked_until TIMESTAMPTZ,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()

@@ -22,7 +22,7 @@ def create_superadmin() -> None:
             name=settings.SUPERADMIN_NAME,
             phone=settings.SUPERADMIN_PHONE,
             email=settings.SUPERADMIN_EMAIL.strip().lower(),
-            password_hash=get_password_hash(settings.SUPERADMIN_PASSWORD),
+            password_hash=get_password_hash(settings.SUPERADMIN_PIN),
             city=settings.SUPERADMIN_CITY,
             is_active=True,
         )

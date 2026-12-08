@@ -15,18 +15,18 @@ def test_unified_auth_and_end_to_end_flows():
         assert health.status_code == 200
         assert health.json()["version"] == "2.0.0"
 
-        # 2. Unified login (no role dropdown!) resolves Admin, Passenger, Vendor automatically
-        admin_login = client.post("/api/v1/auth/login", json={"identifier": "9529657004", "password": "password123"})
+        # 2. Unified login (no role dropdown!) resolves Admin, Passenger, Vendor automatically via 6-digit PIN
+        admin_login = client.post("/api/v1/auth/login", json={"identifier": "9529657004", "pin": "123456"})
         assert admin_login.status_code == 200
         assert admin_login.json()["user"]["role"] == "admin"
         admin_token = admin_login.json()["access_token"]
 
-        pax_login = client.post("/api/v1/auth/login", json={"identifier": "9876543210", "password": "password123"})
+        pax_login = client.post("/api/v1/auth/login", json={"identifier": "9876543210", "pin": "123456"})
         assert pax_login.status_code == 200
         assert pax_login.json()["user"]["role"] == "passenger"
         pax_token = pax_login.json()["access_token"]
 
-        vendor_login = client.post("/api/v1/auth/login", json={"identifier": "9123456780", "password": "password123"})
+        vendor_login = client.post("/api/v1/auth/login", json={"identifier": "9123456780", "pin": "123456"})
         assert vendor_login.status_code == 200
         assert vendor_login.json()["user"]["role"] == "vendor"
         vendor_token = vendor_login.json()["access_token"]
@@ -143,6 +143,19 @@ def test_unified_auth_and_end_to_end_flows():
 
 def test_superadmin_and_passenger_only_signup():
     with TestClient(app) as client:
+        # Non-6-digit PIN is rejected (422)
+        bad_reg = client.post(
+            "/api/v1/auth/register",
+            json={
+                "name": "Bad Pin",
+                "phone": "9000011110",
+                "email": "badpin@dailycab.co.in",
+                "city": "Pune",
+                "pin": "12ab",
+            },
+        )
+        assert bad_reg.status_code == 422
+
         # 1. Public registration ALWAYS creates a passenger (even if role is passed)
         reg = client.post(
             "/api/v1/auth/register",
@@ -152,23 +165,37 @@ def test_superadmin_and_passenger_only_signup():
                 "phone": "9000011111",
                 "email": "newrider@dailycab.co.in",
                 "city": "Pune",
-                "password": "password123",
+                "pin": "246810",
             },
         )
         assert reg.status_code == 201
         assert reg.json()["user"]["role"] == "passenger"
         new_user_id = reg.json()["user"]["id"]
 
-        # 2. Bootstrapped Super Admin logs in seamlessly
+        # 2. 5 wrong PIN attempts lock the account
+        for _ in range(4):
+            r = client.post("/api/v1/auth/login", json={"identifier": "9000011111", "pin": "000000"})
+            assert r.status_code == 401
+        locked = client.post("/api/v1/auth/login", json={"identifier": "9000011111", "pin": "000000"})
+        assert locked.status_code == 429
+
+        # 3. Bootstrapped Super Admin logs in seamlessly with 6-digit PIN
         sa_login = client.post(
             "/api/v1/auth/login",
-            json={"identifier": "9529657000", "password": "superadmin123"},
+            json={"identifier": "9529657000", "pin": "654321"},
         )
         assert sa_login.status_code == 200
         assert sa_login.json()["user"]["role"] == "superadmin"
         sa_token = sa_login.json()["access_token"]
 
-        # 3. Super Admin promotes the signed-up passenger to Vendor
+        # 4. Super Admin unlocks & resets PIN, and promotes the passenger to Vendor
+        reset_pin = client.patch(
+            f"/api/v1/users/{new_user_id}/pin",
+            headers={"Authorization": f"Bearer {sa_token}"},
+            json={"new_pin": "135790"},
+        )
+        assert reset_pin.status_code == 200
+
         assign = client.patch(
             f"/api/v1/users/{new_user_id}/role",
             headers={"Authorization": f"Bearer {sa_token}"},
@@ -177,7 +204,7 @@ def test_superadmin_and_passenger_only_signup():
         assert assign.status_code == 200
         assert assign.json()["role"] == "vendor"
 
-        # 4. Super Admin creates a new Admin manually
+        # 5. Super Admin creates a new Admin manually with 6-digit PIN
         adm_create = client.post(
             "/api/v1/users",
             headers={"Authorization": f"Bearer {sa_token}"},
@@ -187,7 +214,7 @@ def test_superadmin_and_passenger_only_signup():
                 "phone": "9000022222",
                 "email": "ops@dailycab.co.in",
                 "city": "Shrirampur",
-                "password": "password123",
+                "pin": "112233",
             },
         )
         assert adm_create.status_code == 201

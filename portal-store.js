@@ -6,7 +6,7 @@
 (function (window) {
   'use strict';
 
-  const STORAGE_KEY = 'dailycab_portal_state_v3';
+  const STORAGE_KEY = 'dailycab_portal_state_v4';
 
   const APP_META = {
     name: 'DailyCab',
@@ -47,7 +47,7 @@
           name: 'DailyCab Super Admin',
           phone: '9529657000',
           email: 'superadmin@dailycab.co.in',
-          password: 'superadmin123',
+          password: '654321', failedLoginAttempts: 0, lockedUntil: null,
           city: 'Shrirampur',
           createdAt: prevDay2
         },
@@ -57,7 +57,7 @@
           name: 'Rajesh Deshmukh',
           phone: '9529657004',
           email: 'admin@dailycab.co.in',
-          password: 'password123',
+          password: '123456', failedLoginAttempts: 0, lockedUntil: null,
           city: 'Shrirampur',
           createdAt: prevDay2
         },
@@ -67,7 +67,7 @@
           name: 'Aarav Kulkarni',
           phone: '9876543210',
           email: 'passenger@dailycab.co.in',
-          password: 'password123',
+          password: '123456', failedLoginAttempts: 0, lockedUntil: null,
           city: 'Shrirampur',
           createdAt: prevDay2
         },
@@ -77,7 +77,7 @@
           name: 'Sneha Patil',
           phone: '9822112233',
           email: 'sneha@dailycab.co.in',
-          password: 'password123',
+          password: '123456', failedLoginAttempts: 0, lockedUntil: null,
           city: 'Sangamner',
           createdAt: prevDay2
         },
@@ -87,7 +87,7 @@
           name: 'Omkar Shinde',
           phone: '9765432109',
           email: 'omkar@dailycab.co.in',
-          password: 'password123',
+          password: '123456', failedLoginAttempts: 0, lockedUntil: null,
           city: 'Pune',
           createdAt: prevDay1
         },
@@ -97,7 +97,7 @@
           name: 'Vikram Travels (Suresh)',
           phone: '9123456780',
           email: 'vendor@dailycab.co.in',
-          password: 'password123',
+          password: '123456', failedLoginAttempts: 0, lockedUntil: null,
           city: 'Sangamner',
           vehicleName: 'Maruti Ertiga AC',
           vehicleNumber: 'MH 17 CD 4589',
@@ -111,7 +111,7 @@
           name: 'Sai Krupa Fleet (Mahesh)',
           phone: '9011223344',
           email: 'saikrupa@dailycab.co.in',
-          password: 'password123',
+          password: '123456', failedLoginAttempts: 0, lockedUntil: null,
           city: 'Shrirampur',
           vehicleName: 'Toyota Innova Crysta',
           vehicleNumber: 'MH 17 XY 9012',
@@ -125,7 +125,7 @@
           name: 'Kiran Jadhav',
           phone: '9988776655',
           email: 'helper@dailycab.co.in',
-          password: 'password123',
+          password: '123456', failedLoginAttempts: 0, lockedUntil: null,
           city: 'Shrirampur',
           assignedHub: 'Shrirampur Bus Stand Hub',
           createdAt: prevDay2
