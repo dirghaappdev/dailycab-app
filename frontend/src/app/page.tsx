@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api, ApiError } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
+import PinOtpInput from '@/components/PinOtpInput';
 
 export default function AuthPage() {
   const router = useRouter();
@@ -180,20 +181,9 @@ export default function AuthPage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">6-Digit PIN</label>
-                    <input
-                      type="password"
-                      inputMode="numeric"
-                      pattern="\d{6}"
-                      minLength={6}
-                      maxLength={6}
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                      placeholder="Enter 6-digit PIN"
-                      className="w-full px-3.5 py-3 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 tracking-widest"
-                    />
-                    <p className="text-[11px] text-slate-500 mt-1">Account locks for 15 mins after 5 wrong PIN attempts.</p>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">6-Digit PIN</label>
+                    <PinOtpInput value={password} onChange={setPassword} ariaLabelPrefix="Login PIN digit" />
+                    <p className="text-[11px] text-slate-500 mt-1.5">Account locks for 15 mins after 5 wrong PIN attempts.</p>
                   </div>
 
                   {error && (
@@ -228,9 +218,10 @@ export default function AuthPage() {
                       className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
                   </div>
 
-                  <input type="password" inputMode="numeric" pattern="\d{6}" minLength={6} maxLength={6} required value={regPassword}
-                    onChange={(e) => setRegPassword(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="Create 6-digit PIN"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 tracking-widest" />
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">Create 6-Digit PIN</label>
+                    <PinOtpInput value={regPassword} onChange={setRegPassword} ariaLabelPrefix="Create PIN digit" />
+                  </div>
 
                   {error && (
                     <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">{error}</div>

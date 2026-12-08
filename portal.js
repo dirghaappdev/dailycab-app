@@ -104,10 +104,169 @@
   const MAX_PIN_ATTEMPTS = 5;
   const PIN_LOCKOUT_MS = 15 * 60 * 1000;
 
+  function hydratePinOtpFields(root = document) {
+    const containers = root.querySelectorAll('[data-otp-pin]');
+    containers.forEach(container => {
+      if (container.dataset.otpReady === '1') return;
+      container.dataset.otpReady = '1';
+
+      const targetId = container.getAttribute('data-otp-pin');
+      const compact = container.getAttribute('data-otp-size') === 'compact';
+      const initialVal = (container.getAttribute('data-otp-default') || '').replace(/\D/g, '').slice(0, 6);
+
+      const hidden = document.createElement('input');
+      hidden.type = 'hidden';
+      hidden.id = targetId;
+      hidden.value = initialVal;
+
+      const row = document.createElement('div');
+      row.className = compact ? 'flex items-center gap-1.5 flex-wrap' : 'flex items-center gap-1.5 sm:gap-2 flex-wrap';
+
+      const boxes = [];
+      let masked = true;
+
+      const syncHidden = () => {
+        const val = boxes.map(b => b.value).join('');
+        hidden.value = val;
+        boxes.forEach(b => {
+          if (b.value) {
+            b.classList.add('border-brand-blue', 'bg-blue-50/70');
+          } else {
+            b.classList.remove('border-brand-blue', 'bg-blue-50/70');
+          }
+        });
+      };
+
+      const applyDigits = (digits, startIdx = 0) => {
+        const clean = String(digits || '').replace(/\D/g, '');
+        if (!clean && startIdx === 0) {
+          boxes.forEach(b => { b.value = ''; });
+          syncHidden();
+          return;
+        }
+        for (let i = 0; i < clean.length && startIdx + i < 6; i++) {
+          boxes[startIdx + i].value = clean[i];
+        }
+        syncHidden();
+      };
+
+      for (let i = 0; i < 6; i++) {
+        const box = document.createElement('input');
+        box.type = 'password';
+        box.inputMode = 'numeric';
+        box.maxLength = 1;
+        box.autocomplete = 'one-time-code';
+        box.setAttribute('aria-label', `PIN digit ${i + 1} of 6`);
+        box.value = initialVal[i] || '';
+        box.className = compact
+          ? 'w-9 h-10 rounded-xl bg-slate-50 border-2 border-blue-200 focus:border-brand-blue focus:bg-white text-center font-mono text-sm font-bold text-brand-blueDeep outline-none transition'
+          : 'w-10 h-11 sm:w-11 sm:h-12 rounded-xl bg-slate-50 border-2 border-blue-200 focus:border-brand-blue focus:bg-white text-center font-mono text-lg font-bold text-brand-blueDeep outline-none transition';
+
+        box.addEventListener('focus', () => box.select());
+
+        box.addEventListener('input', () => {
+          const digits = box.value.replace(/\D/g, '');
+          if (digits.length > 1) {
+            applyDigits(digits, i);
+            const nextIdx = Math.min(5, i + digits.length - 1);
+            boxes[nextIdx].focus();
+            return;
+          }
+          box.value = digits;
+          syncHidden();
+          if (digits && i < 5) {
+            boxes[i + 1].focus();
+          }
+        });
+
+        box.addEventListener('keydown', ev => {
+          if (ev.key === 'Backspace') {
+            if (box.value) {
+              box.value = '';
+              syncHidden();
+            } else if (i > 0) {
+              boxes[i - 1].value = '';
+              syncHidden();
+              boxes[i - 1].focus();
+            }
+            ev.preventDefault();
+          } else if (ev.key === 'ArrowLeft' && i > 0) {
+            boxes[i - 1].focus();
+            ev.preventDefault();
+          } else if (ev.key === 'ArrowRight' && i < 5) {
+            boxes[i + 1].focus();
+            ev.preventDefault();
+          }
+        });
+
+        box.addEventListener('paste', ev => {
+          const text = (ev.clipboardData || window.clipboardData).getData('text') || '';
+          const digits = text.replace(/\D/g, '').slice(0, 6);
+          if (!digits) return;
+          ev.preventDefault();
+          const start = digits.length === 6 ? 0 : i;
+          applyDigits(digits, start);
+          const focusIdx = Math.min(5, start + digits.length - 1);
+          boxes[focusIdx].focus();
+        });
+
+        boxes.push(box);
+        row.appendChild(box);
+      }
+
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.title = 'Show / Hide PIN';
+      toggleBtn.setAttribute('aria-label', 'Show or hide 6-digit PIN');
+      toggleBtn.className = compact
+        ? 'w-9 h-10 rounded-xl bg-blue-50 border border-blue-200 text-brand-blueDeep hover:bg-blue-100 flex items-center justify-center text-xs transition shrink-0'
+        : 'w-10 h-11 sm:w-11 sm:h-12 rounded-xl bg-blue-50 border border-blue-200 text-brand-blueDeep hover:bg-blue-100 flex items-center justify-center text-sm transition shrink-0';
+      toggleBtn.innerHTML = '<i class="fa-regular fa-eye"></i>';
+      toggleBtn.addEventListener('click', () => {
+        masked = !masked;
+        boxes.forEach(b => { b.type = masked ? 'password' : 'text'; });
+        toggleBtn.innerHTML = masked ? '<i class="fa-regular fa-eye"></i>' : '<i class="fa-regular fa-eye-slash"></i>';
+      });
+      row.appendChild(toggleBtn);
+
+      container._setPinValue = val => {
+        const clean = String(val || '').replace(/\D/g, '').slice(0, 6);
+        boxes.forEach((b, idx) => { b.value = clean[idx] || ''; });
+        syncHidden();
+      };
+      container._focusFirstEmpty = () => {
+        const empty = boxes.find(b => !b.value) || boxes[0];
+        if (empty) empty.focus();
+      };
+
+      syncHidden();
+      container.innerHTML = '';
+      container.appendChild(hidden);
+      container.appendChild(row);
+    });
+  }
+
+  function setPinOtpValue(targetId, pin) {
+    const container = document.querySelector(`[data-otp-pin="${targetId}"]`);
+    if (container && typeof container._setPinValue === 'function') {
+      container._setPinValue(pin);
+      return;
+    }
+    const el = document.getElementById(targetId);
+    if (el) el.value = String(pin || '').replace(/\D/g, '').slice(0, 6);
+  }
+
+  function focusIncompletePinOtp(targetId) {
+    const container = document.querySelector(`[data-otp-pin="${targetId}"]`);
+    if (container && typeof container._focusFirstEmpty === 'function') {
+      container._focusFirstEmpty();
+    }
+  }
+
   window.fillDemoLogin = function (phoneOrEmail, pin = '123456') {
     switchAuthTab('login');
     document.getElementById('login-identifier').value = phoneOrEmail;
-    document.getElementById('login-password').value = pin;
+    setPinOtpValue('login-password', pin);
     document.getElementById('login-error').classList.add('hidden');
   };
 
@@ -118,8 +277,9 @@
     const errEl = document.getElementById('login-error');
 
     if (!/^\d{6}$/.test(pin)) {
-      errEl.textContent = 'Please enter a valid 6-digit numeric PIN.';
+      errEl.textContent = 'Please enter all 6 digits of your numeric PIN.';
       errEl.classList.remove('hidden');
+      focusIncompletePinOtp('login-password');
       return;
     }
 
@@ -152,12 +312,15 @@
         Store.saveState(state);
         errEl.textContent = `Invalid 6-digit PIN. ${remaining} attempt(s) remaining before 15-minute lock.`;
       }
+      setPinOtpValue('login-password', '');
+      focusIncompletePinOtp('login-password');
       errEl.classList.remove('hidden');
       return;
     }
 
     user.failedLoginAttempts = 0;
     user.lockedUntil = null;
+    setPinOtpValue('login-password', '');
     errEl.classList.add('hidden');
     state.currentUserId = user.id;
     Store.saveState(state);
@@ -178,8 +341,9 @@
     const errEl = document.getElementById('reg-error');
 
     if (!/^\d{6}$/.test(pin)) {
-      errEl.textContent = 'PIN must be exactly 6 numeric digits.';
+      errEl.textContent = 'Please enter all 6 digits of your numeric PIN.';
       errEl.classList.remove('hidden');
+      focusIncompletePinOtp('reg-password');
       return;
     }
 
@@ -206,6 +370,7 @@
     state.users.push(newUser);
     state.currentUserId = newUser.id;
     Store.saveState(state);
+    setPinOtpValue('reg-password', '');
     errEl.classList.add('hidden');
     activeTab = getDefaultTabForRole(role);
     showToast(`Passenger account created for ${name}!`, 'success');
@@ -357,10 +522,7 @@
     const main = document.getElementById('main-view');
     if (activeTab === 'settings') {
       main.innerHTML = renderSettingsView(user);
-      return;
-    }
-
-    if (user.role === 'passenger') {
+    } else if (user.role === 'passenger') {
       if (activeTab === 'search') main.innerHTML = renderPassengerSearchView(user, 'seat');
       else if (activeTab === 'parcel') main.innerHTML = renderPassengerSearchView(user, 'parcel');
       else if (activeTab === 'bookings') main.innerHTML = renderPassengerBookingsView(user);
@@ -377,6 +539,7 @@
     } else if (user.role === 'helper') {
       main.innerHTML = renderHelperManifestView(user);
     }
+    hydratePinOtpFields(main);
   }
 
   function getNavBadgeCount(user, tabId) {
@@ -1911,11 +2074,9 @@
               <input id="adm-usr-city" type="text" required value="Shrirampur"
                 class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
             </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Initial 6-Digit PIN</label>
-              <input id="adm-usr-pass" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6"
-                oninput="this.value=this.value.replace(/\D/g,'').slice(0,6)" required placeholder="6-digit PIN"
-                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 tracking-widest">
+            <div class="sm:col-span-2 lg:col-span-3">
+              <label class="block text-xs font-semibold text-slate-700 mb-1.5">Initial 6-Digit PIN</label>
+              <div data-otp-pin="adm-usr-pass" data-otp-size="compact"></div>
             </div>
           </div>
 
@@ -2019,7 +2180,8 @@
     const pin = (document.getElementById('adm-usr-pass').value || '').trim();
 
     if (!/^\d{6}$/.test(pin)) {
-      showToast('PIN must be exactly 6 numeric digits.', 'error');
+      showToast('Please enter all 6 digits of the numeric PIN.', 'error');
+      focusIncompletePinOtp('adm-usr-pass');
       return;
     }
 
@@ -2171,23 +2333,28 @@
       </div>
       <form onsubmit="confirmResetUserPin(event, '${target.id}')" class="space-y-4">
         <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">New 6-Digit PIN</label>
-          <input id="reset-pin-val" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6"
-            oninput="this.value=this.value.replace(/\\D/g,'').slice(0,6)" required placeholder="Enter new 6-digit PIN"
-            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 tracking-widest">
+          <label class="block text-xs font-semibold text-slate-700 mb-1.5">New 6-Digit PIN</label>
+          <div data-otp-pin="reset-pin-val"></div>
         </div>
         <button type="submit" class="w-full py-3 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider">
           Unlock Account &amp; Save PIN
         </button>
       </form>
     `;
+    hydratePinOtpFields(modalCard);
+    focusIncompletePinOtp('reset-pin-val');
   };
 
   window.confirmResetUserPin = function (e, userId) {
     e.preventDefault();
     const target = state.users.find(u => u.id === userId);
     const newPin = (document.getElementById('reset-pin-val').value || '').trim();
-    if (!target || !/^\d{6}$/.test(newPin)) return;
+    if (!target) return;
+    if (!/^\d{6}$/.test(newPin)) {
+      showToast('Please enter all 6 digits of the new PIN.', 'error');
+      focusIncompletePinOtp('reset-pin-val');
+      return;
+    }
     target.password = newPin;
     target.failedLoginAttempts = 0;
     target.lockedUntil = null;
@@ -2631,6 +2798,7 @@
       });
     }
 
+    hydratePinOtpFields(document);
     renderApp();
   });
 })(window, document);

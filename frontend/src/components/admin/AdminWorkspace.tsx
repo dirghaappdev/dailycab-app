@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { api, formatCurrency } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
+import PinOtpInput from '@/components/PinOtpInput';
 import type { AdminAnalytics, BackendConfig, ParcelBooking, Ride, SeatBooking, User } from '@/types';
 
 interface Props {
@@ -392,10 +393,11 @@ export default function AdminWorkspace({ activeTab }: Props) {
               <input type="email" required value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="Email Address"
                 className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
               <input type="text" required value={newCity} onChange={(e) => setNewCity(e.target.value)} placeholder="City"
-                className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
-              <input type="password" inputMode="numeric" pattern="\d{6}" minLength={6} maxLength={6} required value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="6-Digit PIN"
-                className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 tracking-widest" />
+                className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 sm:col-span-2 lg:col-span-1" />
+              <div className="sm:col-span-3">
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Initial 6-Digit PIN</label>
+                <PinOtpInput value={newPassword} onChange={setNewPassword} compact ariaLabelPrefix="Initial PIN digit" />
+              </div>
             </div>
 
             {newRole === 'vendor' && (
@@ -511,19 +513,8 @@ export default function AdminWorkspace({ activeTab }: Props) {
               Setting a new 6-digit PIN immediately clears any 5-attempt lockout timer for {resetPinUser.phone}.
             </p>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">New 6-Digit Numeric PIN</label>
-              <input
-                type="password"
-                inputMode="numeric"
-                pattern="\d{6}"
-                minLength={6}
-                maxLength={6}
-                required
-                value={resetPinValue}
-                onChange={(e) => setResetPinValue(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                placeholder="e.g. 123456"
-                className="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm tracking-widest text-slate-900"
-              />
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">New 6-Digit Numeric PIN</label>
+              <PinOtpInput value={resetPinValue} onChange={setResetPinValue} autoFocus ariaLabelPrefix="New PIN digit" />
             </div>
             <button type="submit" className="w-full py-3 rounded-xl btn-bio-electric text-xs font-bold uppercase">
               Save PIN &amp; Unlock Account
