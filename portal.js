@@ -271,9 +271,18 @@
     document.getElementById('login-error').classList.add('hidden');
   };
 
+  function normalizePhone(val) {
+    const digits = String(val || '').replace(/\D/g, '');
+    if (digits.length > 10 && digits.startsWith('91')) return digits.slice(-10);
+    if (digits.length === 11 && digits.startsWith('0')) return digits.slice(1);
+    return digits;
+  }
+
   window.handleLogin = function (e) {
     e.preventDefault();
-    const identifier = (document.getElementById('login-identifier').value || '').trim().toLowerCase();
+    const rawIdentifier = (document.getElementById('login-identifier').value || '').trim();
+    const identifier = rawIdentifier.toLowerCase();
+    const identifierPhone = normalizePhone(rawIdentifier);
     const pin = (document.getElementById('login-password').value || '').trim();
     const errEl = document.getElementById('login-error');
 
@@ -284,9 +293,11 @@
       return;
     }
 
-    const user = state.users.find(
-      u => u.phone.toLowerCase() === identifier || u.email.toLowerCase() === identifier
-    );
+    const user = state.users.find(u => {
+      const uEmail = String(u.email || '').trim().toLowerCase();
+      const uPhone = normalizePhone(u.phone);
+      return uEmail === identifier || (identifierPhone && uPhone === identifierPhone) || String(u.phone || '').trim().toLowerCase() === identifier;
+    });
 
     if (!user) {
       errEl.textContent = 'Account not found. Check your mobile number/email or create a new account.';

@@ -170,9 +170,25 @@
     }
   }
 
+  function ensureSuperAdmin(targetState) {
+    if (!targetState || !Array.isArray(targetState.users)) return false;
+    const superAdminSeed = createSeedState().users[0];
+    let existing = targetState.users.find(u => u.id === 'usr_superadmin_1' || u.role === 'superadmin');
+    if (!existing) {
+      targetState.users.unshift(superAdminSeed);
+      return true;
+    }
+    if (existing.phone === '9529657000') {
+      existing.phone = '8087998486';
+      return true;
+    }
+    return false;
+  }
+
   function loadState() {
     if (activeCloudState) {
       activeCloudState.currentUserId = getSavedSessionUserId();
+      ensureSuperAdmin(activeCloudState);
       return activeCloudState;
     }
     try {
@@ -186,6 +202,9 @@
       const sessionUid = getSavedSessionUserId();
       if (sessionUid && !parsed.currentUserId) {
         parsed.currentUserId = sessionUid;
+      }
+      if (ensureSuperAdmin(parsed)) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
       }
       return parsed;
     } catch (e) {
@@ -363,10 +382,12 @@
             error: '',
             hasOverride
           };
-          const superAdmin = (nextCloudState.users || []).find(u => u.id === 'usr_superadmin_1');
-          if (superAdmin && superAdmin.phone === '9529657000') {
-            superAdmin.phone = '8087998486';
-            db.collection('users').doc('usr_superadmin_1').update({ phone: '8087998486' }).catch(() => {});
+          const changedSuperAdmin = ensureSuperAdmin(nextCloudState);
+          if (changedSuperAdmin) {
+            const sa = nextCloudState.users.find(u => u.id === 'usr_superadmin_1' || u.role === 'superadmin');
+            if (sa) {
+              db.collection('users').doc(sa.id).set(cleanForFirestore(sa)).catch(() => {});
+            }
           }
         }
         activeCloudState = nextCloudState;
