@@ -1,0 +1,234 @@
+from datetime import date, datetime
+from typing import Any, Dict, List, Optional
+
+from pydantic import BaseModel, Field
+
+
+# ---------- Auth & Users ----------
+class RegisterRequest(BaseModel):
+    role: str = Field(default="passenger", pattern="^(passenger|vendor|helper)$")
+    name: str = Field(min_length=2, max_length=120)
+    phone: str = Field(min_length=8, max_length=20)
+    email: str = Field(min_length=5, max_length=160)
+    city: str = Field(default="")
+    password: str = Field(min_length=4, max_length=128)
+    vehicle_name: Optional[str] = None
+    vehicle_number: Optional[str] = None
+    assigned_hub: Optional[str] = None
+
+
+class LoginRequest(BaseModel):
+    # Strictly NO role dropdown / role parameter on login!
+    identifier: str = Field(min_length=3, max_length=160, description="Phone number or email")
+    password: str = Field(min_length=1, max_length=128)
+
+
+class UserOut(BaseModel):
+    id: str
+    role: str
+    name: str
+    phone: str
+    email: str
+    city: str
+    vehicle_name: Optional[str] = None
+    vehicle_number: Optional[str] = None
+    available_dates: List[str] = []
+    seat_rate_to_admin: int = 120
+    assigned_hub: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+class AuthResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserOut
+
+
+class UpdateProfileRequest(BaseModel):
+    name: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    city: Optional[str] = None
+    vehicle_name: Optional[str] = None
+    vehicle_number: Optional[str] = None
+    available_dates: Optional[List[str]] = None
+    assigned_hub: Optional[str] = None
+
+
+# ---------- Rides ----------
+class RideCreateRequest(BaseModel):
+    ride_date: date
+    departure_time: str
+    source: str
+    destination: str
+    vehicle_name: str
+    capacity: int = Field(gt=0, le=50)
+    price_per_seat: int = Field(ge=50)
+    parcel_enabled: bool = True
+    notes: str = ""
+
+
+class RideOut(BaseModel):
+    id: str
+    admin_id: str
+    ride_date: date
+    departure_time: str
+    source: str
+    destination: str
+    vehicle_name: str
+    capacity: int
+    price_per_seat: int
+    parcel_enabled: bool
+    notes: str
+    total_requested_seats: int = 0
+    approved_primary_seats: int = 0
+    vendor_shared_seats: int = 0
+    overflow_seats: int = 0
+    remaining_primary_seats: int = 0
+
+
+# ---------- Seat Bookings ----------
+class SeatBookingCreateRequest(BaseModel):
+    ride_id: str
+    seats: int = Field(gt=0, le=20)
+    pickup_point: str
+    drop_point: str
+    preferred_time: str
+    passenger_phone: Optional[str] = None
+    payment_method: str = "UPI"
+    payment_status: str = "Paid"
+
+
+class SeatBookingOut(BaseModel):
+    id: str
+    ride_id: str
+    passenger_id: str
+    passenger_name: str
+    passenger_phone: str
+    seats: int
+    pickup_point: str
+    drop_point: str
+    preferred_time: str
+    unit_price: int
+    total_amount: int
+    payment_method: str
+    payment_status: str
+    gateway_reference: Optional[str] = None
+    status: str
+    vendor_id: Optional[str] = None
+    vendor_name: Optional[str] = None
+    vendor_vehicle: Optional[str] = None
+    vendor_phone: Optional[str] = None
+    vendor_status: Optional[str] = None
+    vendor_settlement_to_admin: int = 0
+    admin_note: str = ""
+    ride_date: Optional[date] = None
+    ride_source: Optional[str] = None
+    ride_destination: Optional[str] = None
+    ride_vehicle: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+
+class AdminSeatDecisionRequest(BaseModel):
+    status: str = Field(pattern="^(approved|rejected|completed)$")
+    admin_note: Optional[str] = None
+
+
+class ShareToVendorRequest(BaseModel):
+    vendor_id: str
+    fee_per_seat: int = Field(ge=0)
+    admin_note: Optional[str] = None
+
+
+class VendorStatusUpdateRequest(BaseModel):
+    vendor_status: str = Field(pattern="^(accepted|picked_up|dropped)$")
+
+
+# ---------- Parcels ----------
+class ParcelBookingCreateRequest(BaseModel):
+    ride_id: str
+    parcel_type: str
+    parcel_category: str
+    weight_id: str
+    receiver_name: str
+    receiver_phone: str
+
+
+class ParcelStatusUpdateRequest(BaseModel):
+    status: str = Field(pattern="^(approved|in_transit|delivered|rejected)$")
+    final_amount: Optional[int] = None
+    admin_note: Optional[str] = None
+
+
+class ParcelBookingOut(BaseModel):
+    id: str
+    ride_id: str
+    passenger_id: str
+    sender_name: str
+    sender_phone: str
+    receiver_name: str
+    receiver_phone: str
+    source: str
+    destination: str
+    parcel_type: str
+    parcel_category: str
+    weight_id: str
+    weight_label: str
+    probable_min: int
+    probable_max: int
+    final_amount: int
+    status: str
+    admin_note: str
+    created_at: Optional[datetime] = None
+
+
+# ---------- Backend Rules & Config ----------
+class BackendConfigOut(BaseModel):
+    booking_rules: List[str]
+    parcel_rules: List[str]
+    parcel_weights: List[Dict[str, Any]]
+    parcel_types: List[str]
+    parcel_categories: List[Dict[str, Any]]
+    alternative_travel_baseline_per_trip: int
+    app_version: str
+
+
+class BackendConfigUpdateRequest(BaseModel):
+    booking_rules: List[str]
+    parcel_rules: List[str]
+    parcel_weights: List[Dict[str, Any]]
+    alternative_travel_baseline_per_trip: Optional[int] = None
+
+
+# ---------- Analytics ----------
+class PassengerAnalyticsOut(BaseModel):
+    times_traveled: int
+    seats_booked: int
+    parcels_sent: int
+    total_spent: int
+    baseline_cost: int
+    money_saved: int
+    approx_km_traveled: int
+    co2_saved_kg: int
+
+
+class VendorAnalyticsOut(BaseModel):
+    seats_transported: int
+    shared_bookings_count: int
+    gross_fare: int
+    cost_paid_to_admin: int
+    net_earnings: int
+
+
+class AdminAnalyticsOut(BaseModel):
+    people_transported: int
+    parcels_transported: int
+    seats_shared_with_vendors: int
+    direct_seat_revenue: int
+    parcel_revenue: int
+    vendor_settlement_earnings: int
+    total_earnings: int
+    pending_seat_requests: int
+    pending_parcel_requests: int

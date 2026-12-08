@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>DailyCab App Portal | Unified Passenger, Admin, Vendor & Helper Platform</title>
+  <meta name="description" content="Unified DailyCab Web Application for Passengers, Admins, Vendors, and Helpers. Book seats, send parcels, manage rides, share overflow bookings, and track savings & earnings.">
+
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🚖</text></svg>">
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              blue: '#2563eb',
+              blueDark: '#1d4ed8',
+              blueDeep: '#162b56',
+              blueLight: '#dbeafe',
+              green: '#87c349',
+              greenDark: '#73b136',
+              greenLight: '#ecfccb',
+              cream: '#f1ede1'
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            display: ['Outfit', 'sans-serif']
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    /* Option 1: Azure Blue (#2563EB) + Logo Leaf Green (#87C349) + Logo Indigo (#162B56) + Pure White */
+    .futuristic-card {
+      background: #ffffff;
+      border: 1.5px solid #93c5fd;
+      box-shadow: 0 12px 28px -10px rgba(37, 99, 235, 0.18), 0 4px 12px -4px rgba(22, 43, 86, 0.08);
+    }
+
+    .glass-panel-dark {
+      background: #ffffff;
+      border: 1.5px solid #bfdbfe;
+      box-shadow: 0 8px 22px -8px rgba(37, 99, 235, 0.14);
+    }
+
+    .hover-lift {
+      transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+    }
+    .hover-lift:hover {
+      transform: translateY(-2px);
+      border-color: #2563eb;
+      box-shadow: 0 14px 30px -10px rgba(37, 99, 235, 0.2);
+    }
+
+    .text-future-gradient {
+      color: #2563eb;
+    }
+
+    .badge-eco-future {
+      background: #ecfccb;
+      border: 1px solid #bef264;
+      color: #3f6212;
+    }
+
+    .btn-bio-electric {
+      background: #2563eb;
+      color: #ffffff;
+      transition: all 0.2s ease;
+      box-shadow: 0 8px 20px -6px rgba(37, 99, 235, 0.35);
+    }
+    .btn-bio-electric:hover {
+      background: #1d4ed8;
+      box-shadow: 0 10px 24px -6px rgba(37, 99, 235, 0.45);
+      transform: translateY(-1px);
+    }
+
+    .btn-cab-green {
+      background: #87c349;
+      color: #162b56;
+      transition: all 0.2s ease;
+      box-shadow: 0 8px 18px -6px rgba(135, 195, 73, 0.4);
+    }
+    .btn-cab-green:hover {
+      background: #73b136;
+      color: #ffffff;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: #2563eb;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18);
+    }
+
+    /* Mobile Preview Mode for desktop reviewers */
+    body.mobile-preview-mode {
+      background: #dbeafe;
+    }
+    body.mobile-preview-mode #app-frame {
+      max-width: 430px;
+      margin: 20px auto;
+      min-height: calc(100vh - 40px);
+      max-height: calc(100vh - 40px);
+      border-radius: 36px;
+      border: 8px solid #2563eb;
+      box-shadow: 0 28px 70px rgba(22, 43, 86, 0.22);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      background: #f8fafc;
+    }
+    body.mobile-preview-mode #desktop-sidebar {
+      display: none !important;
+    }
+    body.mobile-preview-mode #mobile-bottom-nav {
+      display: flex !important;
+      position: sticky !important;
+      bottom: 0;
+    }
+    body.mobile-preview-mode #app-scroll-area {
+      overflow-y: auto;
+      flex: 1;
+      padding-bottom: 16px;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-brand-blueDeep font-sans antialiased selection:bg-brand-green selection:text-brand-blueDeep min-h-screen">
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed top-4 right-4 z-[100] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- =========================================================
+       1. UNIFIED AUTHENTICATION VIEW (Login + Inclusive Signup)
+       ========================================================= -->
+  <div id="auth-screen" class="min-h-screen flex flex-col justify-between relative overflow-hidden">
+    <!-- Subtle Solid Background Decor -->
+    <div class="absolute -top-36 -left-32 w-96 h-96 bg-blue-200/40 rounded-full blur-3xl pointer-events-none"></div>
+    <div class="absolute -bottom-36 -right-32 w-96 h-96 bg-emerald-200/40 rounded-full blur-3xl pointer-events-none"></div>
+
+    <!-- Top Strip -->
+    <header class="relative z-10 bg-brand-blue text-white border-b-4 border-brand-green shadow-md">
+      <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+        <a href="index.html" class="flex items-center gap-3 group">
+          <div class="w-11 h-11 rounded-xl bg-brand-cream border border-white/60 overflow-hidden shadow-md shrink-0 flex items-center justify-center">
+            <img src="assets/dailycab-logo.jpg" alt="Daily Cab Logo" class="w-full h-full object-cover">
+          </div>
+          <div>
+            <div class="font-display font-black text-xl tracking-tight text-white flex items-center gap-2">
+              daily cab
+              <span class="text-[10px] px-2 py-0.5 rounded-full bg-brand-green text-brand-blueDeep font-black uppercase tracking-wider">Web App</span>
+            </div>
+            <div class="text-[10px] font-semibold text-blue-100 tracking-wider uppercase">
+              Your Journey. Our Commitment.
+            </div>
+          </div>
+        </a>
+
+        <div class="flex items-center gap-3 text-xs">
+          <a href="index.html" class="text-white/95 hover:text-brand-greenLight transition font-semibold hidden sm:inline-flex items-center gap-1.5">
+            <i class="fa-solid fa-globe"></i> Main Website
+          </a>
+          <a href="app.html" class="text-white/95 hover:text-brand-greenLight transition font-semibold hidden sm:inline-flex items-center gap-1.5">
+            <i class="fa-solid fa-mobile-screen"></i> App Showcase
+          </a>
+          <span class="px-2.5 py-1 rounded-full bg-white/15 border border-white/25 text-brand-greenLight font-mono text-[11px] font-bold">
+            v2.0.0
+          </span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Auth Content -->
+    <main class="relative z-10 flex-1 flex items-center justify-center px-4 py-8 sm:py-12">
+      <div class="max-w-5xl w-full grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+
+        <!-- Left Brand & Unified App Overview -->
+        <div class="lg:col-span-6 space-y-6 text-center lg:text-left">
+          <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider badge-eco-future shadow-sm">
+            <i class="fa-solid fa-layer-group text-emerald-600"></i> One App • Automatic Role Detection
+          </div>
+
+          <h1 class="font-display font-black text-3xl sm:text-4xl lg:text-5xl text-brand-blueDeep leading-tight">
+            One Smart Portal for
+            <span class="text-brand-blue underline decoration-brand-green decoration-4 underline-offset-4">Riders, Admins &amp; Vendors</span>
+          </h1>
+
+          <p class="text-slate-600 text-sm sm:text-base leading-relaxed max-w-xl mx-auto lg:mx-0">
+            Sign in once with your mobile number or email — no confusing role dropdowns. DailyCab automatically opens your tailored workspace for seat booking, parcel delivery, dispatch management, or vendor trips.
+          </p>
+
+          <!-- Capability Pills -->
+          <div class="grid grid-cols-2 gap-3 text-left max-w-xl mx-auto lg:mx-0">
+            <div class="p-3.5 rounded-2xl bg-white border border-blue-100 shadow-sm">
+              <div class="flex items-center gap-2 text-brand-blue font-bold text-xs mb-1">
+                <i class="fa-solid fa-user-check"></i> Passengers
+              </div>
+              <p class="text-[11px] text-slate-500">Book seats &amp; parcels, view backend rules, pay securely, and track money saved.</p>
+            </div>
+            <div class="p-3.5 rounded-2xl bg-white border border-blue-100 shadow-sm">
+              <div class="flex items-center gap-2 text-brand-blueDark font-bold text-xs mb-1">
+                <i class="fa-solid fa-shield-halved"></i> Admin Dispatch
+              </div>
+              <p class="text-[11px] text-slate-500">Post rides, approve requests, share overflow seats to vendors, edit live rules.</p>
+            </div>
+            <div class="p-3.5 rounded-2xl bg-white border border-emerald-200 shadow-sm">
+              <div class="flex items-center gap-2 text-emerald-700 font-bold text-xs mb-1">
+                <i class="fa-solid fa-car-side"></i> Fleet Vendors
+              </div>
+              <p class="text-[11px] text-slate-500">View admin-shared rides, pickup &amp; drop passengers, track seats &amp; payouts.</p>
+            </div>
+            <div class="p-3.5 rounded-2xl bg-white border border-blue-100 shadow-sm">
+              <div class="flex items-center gap-2 text-sky-700 font-bold text-xs mb-1">
+                <i class="fa-solid fa-clipboard-check"></i> Dispatch Helpers
+              </div>
+              <p class="text-[11px] text-slate-500">Verify passenger boarding and parcel handoffs at route pickup hubs.</p>
+            </div>
+          </div>
+
+          <!-- Instant Demo Quick-Fill Helper -->
+          <div class="p-4 rounded-2xl bg-white border-2 border-blue-200 shadow-sm text-left max-w-xl mx-auto lg:mx-0">
+            <div class="flex items-center justify-between mb-2.5">
+              <span class="text-xs font-bold uppercase tracking-wider text-brand-blue flex items-center gap-1.5">
+                <i class="fa-solid fa-wand-magic-sparkles text-emerald-500"></i> Quick Demo Accounts (1-Click Fill)
+              </span>
+              <span class="text-[11px] text-slate-500">Password: <code class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 font-bold">password123</code></span>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <button type="button" onclick="fillDemoLogin('9876543210')" class="px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-brand-blue text-xs font-bold transition flex items-center justify-center gap-1.5">
+                <i class="fa-solid fa-user"></i> Passenger
+              </button>
+              <button type="button" onclick="fillDemoLogin('9529657004')" class="px-3 py-2 rounded-xl bg-brand-blue hover:bg-brand-blueDark border border-brand-blue text-white text-xs font-bold transition flex items-center justify-center gap-1.5">
+                <i class="fa-solid fa-user-tie text-brand-greenLight"></i> Admin
+              </button>
+              <button type="button" onclick="fillDemoLogin('9123456780')" class="px-3 py-2 rounded-xl bg-brand-greenLight hover:bg-lime-200 border border-lime-300 text-lime-900 text-xs font-bold transition flex items-center justify-center gap-1.5">
+                <i class="fa-solid fa-taxi"></i> Vendor
+              </button>
+              <button type="button" onclick="fillDemoLogin('9988776655')" class="px-3 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-xs font-bold transition flex items-center justify-center gap-1.5">
+                <i class="fa-solid fa-hands-helping"></i> Helper
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Auth Card (Unified Login & Smooth Inclusive Registration) -->
+        <div class="lg:col-span-6">
+          <div class="futuristic-card rounded-3xl p-6 sm:p-8 max-w-md mx-auto">
+            <!-- Mode Switcher -->
+            <div class="grid grid-cols-2 p-1 rounded-2xl bg-blue-50 border border-blue-100 mb-6">
+              <button type="button" id="tab-btn-login" onclick="switchAuthTab('login')" class="py-2.5 rounded-xl text-sm font-bold transition bg-brand-blue text-white shadow-md">
+                Sign In
+              </button>
+              <button type="button" id="tab-btn-register" onclick="switchAuthTab('register')" class="py-2.5 rounded-xl text-sm font-bold transition text-slate-600 hover:text-brand-blue">
+                Create Account
+              </button>
+            </div>
+
+            <!-- LOGIN FORM (Strictly NO Role Dropdown!) -->
+            <form id="login-form" onsubmit="handleLogin(event)" class="space-y-4">
+              <div>
+                <h2 class="font-display font-bold text-xl text-brand-blueDeep">Welcome Back</h2>
+                <p class="text-xs text-slate-500 mt-0.5">Enter your mobile number or email to continue.</p>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Mobile Number or Email</label>
+                <div class="relative">
+                  <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-blue-500">
+                    <i class="fa-solid fa-mobile-screen-button"></i>
+                  </span>
+                  <input id="login-identifier" type="text" required placeholder="e.g. 9876543210 or email@domain.com"
+                    class="w-full pl-10 pr-4 py-3 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 placeholder-slate-400">
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Password</label>
+                <div class="relative">
+                  <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-blue-500">
+                    <i class="fa-solid fa-lock"></i>
+                  </span>
+                  <input id="login-password" type="password" required placeholder="Enter your password"
+                    class="w-full pl-10 pr-4 py-3 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 placeholder-slate-400">
+                </div>
+              </div>
+
+              <div id="login-error" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium"></div>
+
+              <button type="submit" class="w-full py-3.5 rounded-xl btn-bio-electric font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2">
+                <span>Sign In to DailyCab</span>
+                <i class="fa-solid fa-arrow-right text-emerald-100"></i>
+              </button>
+
+              <p class="text-[11px] text-center text-slate-500 pt-1">
+                By signing in, you agree to our
+                <button type="button" onclick="openPolicyModal('privacy')" class="text-brand-blue font-semibold hover:underline">Privacy Policy</button> &amp;
+                <button type="button" onclick="openPolicyModal('terms')" class="text-brand-blue font-semibold hover:underline">Terms</button>.
+              </p>
+            </form>
+
+            <!-- INCLUSIVE REGISTRATION FORM -->
+            <form id="register-form" onsubmit="handleRegister(event)" class="space-y-3.5 hidden">
+              <div>
+                <h2 class="font-display font-bold text-xl text-brand-blueDeep">Join DailyCab</h2>
+                <p class="text-xs text-slate-500 mt-0.5">One smooth onboarding for travelers &amp; fleet partners.</p>
+              </div>
+
+              <!-- Inclusive Role Cards (No cold dropdown) -->
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1.5">How will you use DailyCab?</label>
+                <div class="grid grid-cols-3 gap-2">
+                  <label class="cursor-pointer">
+                    <input type="radio" name="reg-role" value="passenger" checked onchange="toggleRegExtraFields()" class="peer sr-only">
+                    <div class="p-2.5 rounded-xl border border-blue-200 bg-slate-50 peer-checked:border-brand-blue peer-checked:bg-blue-50 text-center transition">
+                      <i class="fa-solid fa-user text-brand-blue text-sm mb-1 block"></i>
+                      <span class="text-[11px] font-bold text-slate-800 block">Passenger</span>
+                    </div>
+                  </label>
+                  <label class="cursor-pointer">
+                    <input type="radio" name="reg-role" value="vendor" onchange="toggleRegExtraFields()" class="peer sr-only">
+                    <div class="p-2.5 rounded-xl border border-blue-200 bg-slate-50 peer-checked:border-emerald-500 peer-checked:bg-emerald-50 text-center transition">
+                      <i class="fa-solid fa-taxi text-emerald-600 text-sm mb-1 block"></i>
+                      <span class="text-[11px] font-bold text-slate-800 block">Vendor</span>
+                    </div>
+                  </label>
+                  <label class="cursor-pointer">
+                    <input type="radio" name="reg-role" value="helper" onchange="toggleRegExtraFields()" class="peer sr-only">
+                    <div class="p-2.5 rounded-xl border border-blue-200 bg-slate-50 peer-checked:border-sky-600 peer-checked:bg-sky-50 text-center transition">
+                      <i class="fa-solid fa-clipboard-user text-sky-700 text-sm mb-1 block"></i>
+                      <span class="text-[11px] font-bold text-slate-800 block">Helper</span>
+                    </div>
+                  </label>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
+                  <input id="reg-name" type="text" required placeholder="e.g. Rohan Deshmukh"
+                    class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 placeholder-slate-400">
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Mobile Number</label>
+                  <input id="reg-phone" type="tel" required placeholder="10-digit mobile"
+                    class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 placeholder-slate-400">
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Email Address</label>
+                  <input id="reg-email" type="email" required placeholder="you@example.com"
+                    class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 placeholder-slate-400">
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Home City</label>
+                  <input id="reg-city" type="text" required placeholder="e.g. Shrirampur / Pune"
+                    class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 placeholder-slate-400">
+                </div>
+              </div>
+
+              <!-- Vendor-specific optional onboarding fields -->
+              <div id="reg-vendor-fields" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label class="block text-xs font-semibold text-emerald-800 mb-1">Vehicle Name</label>
+                  <input id="reg-vehicle-name" type="text" placeholder="e.g. Maruti Ertiga AC"
+                    class="w-full px-3.5 py-2.5 rounded-xl bg-emerald-50/60 border border-emerald-300 text-sm text-slate-900 placeholder-slate-400">
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-emerald-800 mb-1">Registration No.</label>
+                  <input id="reg-vehicle-num" type="text" placeholder="e.g. MH 17 AB 1234"
+                    class="w-full px-3.5 py-2.5 rounded-xl bg-emerald-50/60 border border-emerald-300 text-sm text-slate-900 placeholder-slate-400">
+                </div>
+              </div>
+
+              <!-- Helper-specific hub field -->
+              <div id="reg-helper-fields" class="hidden pt-1">
+                <label class="block text-xs font-semibold text-sky-800 mb-1">Assigned Pickup Hub</label>
+                <input id="reg-helper-hub" type="text" placeholder="e.g. Shrirampur Bus Stand Hub"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-sky-50 border border-sky-200 text-sm text-slate-900 placeholder-slate-400">
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Create Password</label>
+                <input id="reg-password" type="password" required minlength="4" placeholder="Minimum 4 characters"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 placeholder-slate-400">
+              </div>
+
+              <div id="reg-error" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium"></div>
+
+              <button type="submit" class="w-full py-3.5 rounded-xl btn-bio-electric font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2">
+                <span>Create Account &amp; Continue</span>
+                <i class="fa-solid fa-check-circle text-emerald-100"></i>
+              </button>
+            </form>
+          </div>
+        </div>
+
+      </div>
+    </main>
+
+    <!-- Auth Footer with Policy URLs -->
+    <footer class="relative z-10 border-t border-blue-100 bg-white/90 py-4 px-4 text-xs text-slate-600">
+      <div class="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+        <div>© <span id="auth-year">2026</span> DailyCab Services • Version 2.0.0</div>
+        <div class="flex items-center gap-4 font-semibold text-brand-blue">
+          <button type="button" onclick="openPolicyModal('about')" class="hover:underline">About Us</button>
+          <button type="button" onclick="openPolicyModal('privacy')" class="hover:underline">Privacy Policy</button>
+          <button type="button" onclick="openPolicyModal('terms')" class="hover:underline">Terms of Service</button>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- =========================================================
+       2. AUTHENTICATED APPLICATION SHELL
+       ========================================================= -->
+  <div id="app-shell" class="hidden min-h-screen bg-slate-50">
+    <div id="app-frame" class="min-h-screen flex flex-col bg-slate-50">
+
+      <!-- Top App Bar (Option 1: Azure Blue + Official Logo + Logo Leaf Green) -->
+      <header class="sticky top-0 z-40 bg-brand-blue text-white border-b-4 border-brand-green px-4 sm:px-6 h-16 flex items-center justify-between shrink-0 shadow-md">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-10 h-10 rounded-xl bg-brand-cream border border-white/60 overflow-hidden shadow-sm shrink-0 flex items-center justify-center">
+            <img src="assets/dailycab-logo.jpg" alt="Daily Cab Logo" class="w-full h-full object-cover">
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="font-display font-black text-lg tracking-tight text-white truncate">daily cab</span>
+              <span id="header-role-badge" class="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-brand-green text-brand-blueDeep shrink-0"></span>
+            </div>
+            <div class="text-[11px] text-blue-100 truncate" id="header-user-greeting"></div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          <!-- Mobile Frame Preview Toggle (Desktop only) -->
+          <button type="button" id="btn-mobile-preview" onclick="toggleMobilePreview()" title="Toggle Android/iOS Mobile Frame Preview"
+            class="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-semibold text-white transition">
+            <i class="fa-solid fa-mobile-screen-button text-brand-greenLight"></i>
+            <span id="mobile-preview-label">Mobile View</span>
+          </button>
+
+          <!-- Reset Demo Data -->
+          <button type="button" onclick="handleResetDemo()" title="Reset Demo Data"
+            class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-semibold text-white transition">
+            <i class="fa-solid fa-rotate-left text-brand-greenLight"></i>
+            <span class="hidden sm:inline">Reset Demo</span>
+          </button>
+
+          <!-- Settings Shortcut -->
+          <button type="button" onclick="navigateTo('settings')" title="Profile & Settings"
+            class="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 flex items-center justify-center text-white hover:text-brand-greenLight transition">
+            <i class="fa-solid fa-gear"></i>
+          </button>
+
+          <!-- Logout -->
+          <button type="button" onclick="handleLogout()" title="Sign Out"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-green hover:bg-brand-greenDark text-xs font-black text-brand-blueDeep hover:text-white transition">
+            <i class="fa-solid fa-right-from-bracket"></i>
+            <span class="hidden sm:inline">Sign Out</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Workspace Body: Desktop Sidebar + Main View -->
+      <div id="app-scroll-area" class="flex-1 flex max-w-7xl w-full mx-auto">
+
+        <!-- Desktop Sidebar -->
+        <aside id="desktop-sidebar" class="hidden md:flex flex-col w-64 shrink-0 border-r border-blue-100 bg-white p-4 justify-between">
+          <nav id="sidebar-nav" class="space-y-1.5"></nav>
+
+          <div class="pt-4 border-t border-blue-100 space-y-2 text-[11px] text-slate-500">
+            <div class="flex items-center justify-between px-2">
+              <span>App Version</span>
+              <span class="font-mono text-brand-blue font-bold">v2.0.0</span>
+            </div>
+            <div class="flex items-center gap-3 px-2 font-semibold text-brand-blue">
+              <button type="button" onclick="openPolicyModal('privacy')" class="hover:underline transition">Privacy</button>
+              <span class="text-slate-300">•</span>
+              <button type="button" onclick="openPolicyModal('about')" class="hover:underline transition">About</button>
+              <span class="text-slate-300">•</span>
+              <button type="button" onclick="openPolicyModal('terms')" class="hover:underline transition">Terms</button>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Main View Area -->
+        <main id="main-view" class="flex-1 p-4 sm:p-6 pb-24 md:pb-8 min-w-0"></main>
+      </div>
+
+      <!-- Mobile Bottom Navigation Bar (Android / iOS Style) -->
+      <nav id="mobile-bottom-nav" class="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t-2 border-blue-100 px-2 py-1.5 flex items-center justify-around shadow-lg">
+      </nav>
+
+    </div>
+  </div>
+
+  <!-- =========================================================
+       3. MODAL ROOT (Confirmations, Payment, Rules, Vendor Share, Policies)
+       ========================================================= -->
+  <div id="modal-root" class="fixed inset-0 z-50 hidden items-center justify-center bg-sky-900/35 backdrop-blur-sm p-4 overflow-y-auto">
+    <div id="modal-card" class="w-full max-w-lg futuristic-card rounded-3xl p-6 relative my-auto max-h-[90vh] overflow-y-auto">
+    </div>
+  </div>
+
+  <!-- Scripts (cache-busted so browser always loads latest Option 1 theme) -->
+  <script src="portal-store.js?v=opt1_3"></script>
+  <script src="portal.js?v=opt1_3"></script>
+</body>
+</html>

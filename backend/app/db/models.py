@@ -1,0 +1,124 @@
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, Integer, JSON, String, Text
+from sqlalchemy.orm import relationship
+
+from app.db.database import Base
+
+
+def utcnow():
+    return datetime.now(timezone.utc)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    role = Column(String(20), nullable=False, default="passenger", index=True)  # passenger | admin | vendor | helper
+    name = Column(String(120), nullable=False)
+    phone = Column(String(20), nullable=False, unique=True, index=True)
+    email = Column(String(160), nullable=False, unique=True, index=True)
+    password_hash = Column(String(255), nullable=False)
+    city = Column(String(100), nullable=False, default="")
+
+    # Vendor fields
+    vehicle_name = Column(String(120), nullable=True)
+    vehicle_number = Column(String(40), nullable=True)
+    available_dates = Column(JSON, nullable=False, default=list)
+    seat_rate_to_admin = Column(Integer, nullable=False, default=120)
+
+    # Helper fields
+    assigned_hub = Column(String(160), nullable=True)
+
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+
+class Ride(Base):
+    __tablename__ = "rides"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    admin_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    ride_date = Column(Date, nullable=False, index=True)
+    departure_time = Column(String(10), nullable=False)
+    source = Column(String(150), nullable=False, index=True)
+    destination = Column(String(150), nullable=False, index=True)
+    vehicle_name = Column(String(120), nullable=False)
+    capacity = Column(Integer, nullable=False)
+    price_per_seat = Column(Integer, nullable=False)
+    parcel_enabled = Column(Boolean, nullable=False, default=True)
+    notes = Column(Text, nullable=False, default="")
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    seat_bookings = relationship("SeatBooking", back_populates="ride", cascade="all, delete-orphan")
+    parcel_bookings = relationship("ParcelBooking", back_populates="ride", cascade="all, delete-orphan")
+
+
+class SeatBooking(Base):
+    __tablename__ = "seat_bookings"
+
+    id = Column(String(24), primary_key=True)
+    ride_id = Column(String(36), ForeignKey("rides.id", ondelete="CASCADE"), nullable=False, index=True)
+    passenger_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    passenger_name = Column(String(120), nullable=False)
+    passenger_phone = Column(String(20), nullable=False)
+    seats = Column(Integer, nullable=False)
+    pickup_point = Column(String(160), nullable=False)
+    drop_point = Column(String(160), nullable=False)
+    preferred_time = Column(String(10), nullable=False)
+    unit_price = Column(Integer, nullable=False)
+    total_amount = Column(Integer, nullable=False)
+    payment_method = Column(String(60), nullable=False, default="UPI")
+    payment_status = Column(String(40), nullable=False, default="Pending")
+    gateway_reference = Column(String(100), nullable=True)
+    status = Column(String(24), nullable=False, default="pending", index=True)  # pending | approved | shared_vendor | rejected | completed
+    vendor_id = Column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    vendor_status = Column(String(24), nullable=True)  # accepted | picked_up | dropped
+    vendor_settlement_to_admin = Column(Integer, nullable=False, default=0)
+    admin_note = Column(Text, nullable=False, default="")
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    ride = relationship("Ride", back_populates="seat_bookings")
+
+
+class ParcelBooking(Base):
+    __tablename__ = "parcel_bookings"
+
+    id = Column(String(24), primary_key=True)
+    ride_id = Column(String(36), ForeignKey("rides.id", ondelete="CASCADE"), nullable=False, index=True)
+    passenger_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    sender_name = Column(String(120), nullable=False)
+    sender_phone = Column(String(20), nullable=False)
+    receiver_name = Column(String(120), nullable=False)
+    receiver_phone = Column(String(20), nullable=False)
+    source = Column(String(150), nullable=False)
+    destination = Column(String(150), nullable=False)
+    parcel_type = Column(String(120), nullable=False)
+    parcel_category = Column(String(60), nullable=False)
+    weight_id = Column(String(40), nullable=False)
+    weight_label = Column(String(120), nullable=False)
+    probable_min = Column(Integer, nullable=False)
+    probable_max = Column(Integer, nullable=False)
+    final_amount = Column(Integer, nullable=False)
+    status = Column(String(24), nullable=False, default="pending", index=True)  # pending | approved | in_transit | delivered | rejected
+    vendor_id = Column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    admin_note = Column(Text, nullable=False, default="")
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    ride = relationship("Ride", back_populates="parcel_bookings")
+
+
+class BackendConfig(Base):
+    __tablename__ = "backend_config"
+
+    id = Column(Integer, primary_key=True, default=1)
+    booking_rules = Column(JSON, nullable=False)
+    parcel_rules = Column(JSON, nullable=False)
+    parcel_weights = Column(JSON, nullable=False)
+    parcel_types = Column(JSON, nullable=False)
+    parcel_categories = Column(JSON, nullable=False)
+    alternative_travel_baseline_per_trip = Column(Integer, nullable=False, default=1150)
+    app_version = Column(String(32), nullable=False, default="2.0.0")
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)

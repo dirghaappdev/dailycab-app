@@ -1,0 +1,41 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  background-color: #f8fafc;
+  color: #0f172a;
+}
+
+.futuristic-card {
+  background: #ffffff;
+  border: 1px solid #bae6fd;
+  box-shadow: 0 14px 34px -12px rgba(14, 165, 233, 0.16), 0 4px 12px -4px rgba(56, 189, 248, 0.1);
+}
+
+.glass-panel-dark {
+  background: #ffffff;
+  border: 1px solid #e0f2fe;
+  box-shadow: 0 8px 24px -10px rgba(14, 165, 233, 0.14);
+}
+
+.btn-bio-electric {
+  background: #2563eb;
+  color: #ffffff;
+  transition: all 0.2s ease;
+}
+
+.btn-bio-electric:hover {
+  background: #1d4ed8;
+}
+
+.btn-cab-green {
+  background: #87c349;
+  color: #162b56;
+  transition: all 0.2s ease;
+}
+
+.btn-cab-green:hover {
+  background: #73b136;
+  color: #ffffff;
+}

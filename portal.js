@@ -1,0 +1,2247 @@
+/**
+ * DailyCab Unified Web Portal — Interactive Application Controller (Light Blue, White & Green Theme)
+ * Handles unified auth (no role dropdown), Passenger, Admin, Vendor, Helper workflows,
+ * dynamic backend rules, payment gateway simulation, analytics, and settings.
+ */
+
+(function (window, document) {
+  'use strict';
+
+  const Store = window.DailyCabStore;
+  let state = Store.loadState();
+  let activeTab = '';
+  let passengerSearchFilter = {
+    date: '',
+    source: '',
+    destination: ''
+  };
+  let adminRequestFilter = 'all';
+  let activeModalContext = null;
+
+  // Helpers
+  function escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function getCurrentUser() {
+    if (!state.currentUserId) return null;
+    return state.users.find(u => u.id === state.currentUserId) || null;
+  }
+
+  function showToast(message, type = 'success') {
+    const container = document.getElementById('toast-container');
+    if (!container) return;
+    const colors = {
+      success: 'bg-white border-blue-300 text-brand-blueDeep',
+      info: 'bg-blue-50 border-blue-300 text-brand-blueDeep',
+      warning: 'bg-emerald-50 border-emerald-400 text-lime-900',
+      error: 'bg-rose-50 border-rose-300 text-rose-800'
+    };
+    const icons = {
+      success: 'fa-circle-check text-brand-blue',
+      info: 'fa-circle-info text-blue-600',
+      warning: 'fa-triangle-exclamation text-emerald-500',
+      error: 'fa-circle-xmark text-rose-600'
+    };
+
+    const el = document.createElement('div');
+    el.className = `pointer-events-auto p-3.5 rounded-2xl border-2 shadow-xl flex items-start gap-3 text-xs font-semibold transition-all duration-300 ${colors[type] || colors.info}`;
+    el.innerHTML = `
+      <i class="fa-solid ${icons[type] || icons.info} text-base mt-0.5 shrink-0"></i>
+      <span class="flex-1 leading-relaxed">${escapeHtml(message)}</span>
+    `;
+    container.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transform = 'translateY(-8px)';
+      setTimeout(() => el.remove(), 300);
+    }, 3600);
+  }
+
+  function saveAndRender() {
+    Store.saveState(state);
+    renderApp();
+  }
+
+  // =========================================================
+  // 1. AUTHENTICATION (Unified Login without Role Dropdown)
+  // =========================================================
+  window.switchAuthTab = function (tab) {
+    const loginForm = document.getElementById('login-form');
+    const regForm = document.getElementById('register-form');
+    const btnLogin = document.getElementById('tab-btn-login');
+    const btnReg = document.getElementById('tab-btn-register');
+
+    if (tab === 'login') {
+      loginForm.classList.remove('hidden');
+      regForm.classList.add('hidden');
+      btnLogin.className = 'py-2.5 rounded-xl text-sm font-bold transition bg-brand-blue text-white shadow-md';
+      btnReg.className = 'py-2.5 rounded-xl text-sm font-bold transition text-slate-600 hover:text-brand-blue';
+    } else {
+      loginForm.classList.add('hidden');
+      regForm.classList.remove('hidden');
+      btnReg.className = 'py-2.5 rounded-xl text-sm font-bold transition bg-brand-blue text-white shadow-md';
+      btnLogin.className = 'py-2.5 rounded-xl text-sm font-bold transition text-slate-600 hover:text-brand-blue';
+    }
+  };
+
+  window.toggleRegExtraFields = function () {
+    const selected = document.querySelector('input[name="reg-role"]:checked');
+    const role = selected ? selected.value : 'passenger';
+    const vendorFields = document.getElementById('reg-vendor-fields');
+    const helperFields = document.getElementById('reg-helper-fields');
+
+    vendorFields.classList.toggle('hidden', role !== 'vendor');
+    helperFields.classList.toggle('hidden', role !== 'helper');
+  };
+
+  window.fillDemoLogin = function (phoneOrEmail) {
+    switchAuthTab('login');
+    document.getElementById('login-identifier').value = phoneOrEmail;
+    document.getElementById('login-password').value = 'password123';
+    document.getElementById('login-error').classList.add('hidden');
+  };
+
+  window.handleLogin = function (e) {
+    e.preventDefault();
+    const identifier = (document.getElementById('login-identifier').value || '').trim().toLowerCase();
+    const password = document.getElementById('login-password').value || '';
+    const errEl = document.getElementById('login-error');
+
+    const user = state.users.find(
+      u => (u.phone.toLowerCase() === identifier || u.email.toLowerCase() === identifier) && u.password === password
+    );
+
+    if (!user) {
+      errEl.textContent = 'Invalid mobile/email or password. Try one of the Quick Demo buttons on the left.';
+      errEl.classList.remove('hidden');
+      return;
+    }
+
+    errEl.classList.add('hidden');
+    state.currentUserId = user.id;
+    Store.saveState(state);
+    activeTab = getDefaultTabForRole(user.role);
+    showToast(`Signed in as ${user.name} (${user.role.toUpperCase()})`, 'success');
+    renderApp();
+  };
+
+  window.handleRegister = function (e) {
+    e.preventDefault();
+    const roleEl = document.querySelector('input[name="reg-role"]:checked');
+    const role = roleEl ? roleEl.value : 'passenger';
+    const name = document.getElementById('reg-name').value.trim();
+    const phone = document.getElementById('reg-phone').value.trim();
+    const email = document.getElementById('reg-email').value.trim().toLowerCase();
+    const city = document.getElementById('reg-city').value.trim();
+    const password = document.getElementById('reg-password').value;
+    const errEl = document.getElementById('reg-error');
+
+    const exists = state.users.some(u => u.phone === phone || u.email.toLowerCase() === email);
+    if (exists) {
+      errEl.textContent = 'An account with this mobile number or email already exists. Please sign in instead.';
+      errEl.classList.remove('hidden');
+      return;
+    }
+
+    const newUser = {
+      id: Store.generateId('usr'),
+      role,
+      name,
+      phone,
+      email,
+      password,
+      city,
+      createdAt: Store.getOffsetDate(0)
+    };
+
+    if (role === 'vendor') {
+      newUser.vehicleName = document.getElementById('reg-vehicle-name').value.trim() || 'AC Cab';
+      newUser.vehicleNumber = document.getElementById('reg-vehicle-num').value.trim() || 'MH 17 XX 0000';
+      newUser.availableDates = [Store.getOffsetDate(0), Store.getOffsetDate(1), Store.getOffsetDate(2)];
+      newUser.seatRateToAdmin = 120;
+    } else if (role === 'helper') {
+      newUser.assignedHub = document.getElementById('reg-helper-hub').value.trim() || `${city} Hub`;
+    }
+
+    state.users.push(newUser);
+    state.currentUserId = newUser.id;
+    Store.saveState(state);
+    errEl.classList.add('hidden');
+    activeTab = getDefaultTabForRole(role);
+    showToast(`Welcome to DailyCab, ${name}!`, 'success');
+    renderApp();
+  };
+
+  window.handleLogout = function () {
+    state.currentUserId = null;
+    Store.saveState(state);
+    document.body.classList.remove('mobile-preview-mode');
+    showToast('Signed out cleanly.', 'info');
+    renderApp();
+  };
+
+  window.handleResetDemo = function () {
+    state = Store.resetDemoState();
+    activeTab = '';
+    showToast('Demo data reset to fresh default state.', 'info');
+    renderApp();
+  };
+
+  window.toggleMobilePreview = function () {
+    const isMobile = document.body.classList.toggle('mobile-preview-mode');
+    const lbl = document.getElementById('mobile-preview-label');
+    if (lbl) lbl.textContent = isMobile ? 'Desktop View' : 'Mobile View';
+  };
+
+  function getDefaultTabForRole(role) {
+    if (role === 'admin') return 'overview';
+    if (role === 'vendor') return 'shared';
+    if (role === 'helper') return 'manifest';
+    return 'search';
+  }
+
+  function getNavItemsForRole(role) {
+    if (role === 'admin') {
+      return [
+        { id: 'overview', label: 'Analytics', icon: 'fa-chart-pie' },
+        { id: 'rides', label: 'Post & Rides', icon: 'fa-route' },
+        { id: 'requests', label: 'Bookings', icon: 'fa-inbox' },
+        { id: 'rules', label: 'Rules & Rates', icon: 'fa-sliders' },
+        { id: 'settings', label: 'Settings', icon: 'fa-gear' }
+      ];
+    }
+    if (role === 'vendor') {
+      return [
+        { id: 'shared', label: 'Shared Rides', icon: 'fa-car-side' },
+        { id: 'vendor-analytics', label: 'Earnings', icon: 'fa-chart-line' },
+        { id: 'settings', label: 'Settings', icon: 'fa-gear' }
+      ];
+    }
+    if (role === 'helper') {
+      return [
+        { id: 'manifest', label: 'Manifest', icon: 'fa-clipboard-check' },
+        { id: 'settings', label: 'Settings', icon: 'fa-gear' }
+      ];
+    }
+    return [
+      { id: 'search', label: 'Book Ride', icon: 'fa-magnifying-glass-location' },
+      { id: 'parcel', label: 'Send Parcel', icon: 'fa-box-open' },
+      { id: 'bookings', label: 'My Trips', icon: 'fa-ticket' },
+      { id: 'analytics', label: 'Savings', icon: 'fa-piggy-bank' },
+      { id: 'settings', label: 'Settings', icon: 'fa-gear' }
+    ];
+  }
+
+  window.navigateTo = function (tabId) {
+    activeTab = tabId;
+    renderApp();
+    const scrollArea = document.getElementById('app-scroll-area');
+    if (scrollArea) scrollArea.scrollTop = 0;
+  };
+
+  // =========================================================
+  // 2. MAIN APP SHELL RENDERER
+  // =========================================================
+  function renderApp() {
+    const user = getCurrentUser();
+    const authScreen = document.getElementById('auth-screen');
+    const appShell = document.getElementById('app-shell');
+
+    if (!user) {
+      authScreen.classList.remove('hidden');
+      appShell.classList.add('hidden');
+      return;
+    }
+
+    authScreen.classList.add('hidden');
+    appShell.classList.remove('hidden');
+
+    const navItems = getNavItemsForRole(user.role);
+    if (!activeTab || !navItems.some(n => n.id === activeTab)) {
+      activeTab = getDefaultTabForRole(user.role);
+    }
+
+    const roleStyles = {
+      admin: { label: 'Admin', cls: 'bg-brand-green text-brand-blueDeep' },
+      passenger: { label: 'Passenger', cls: 'bg-white text-brand-blueDeep' },
+      vendor: { label: 'Vendor', cls: 'bg-emerald-300 text-brand-blueDeep' },
+      helper: { label: 'Helper', cls: 'bg-blue-100 text-brand-blueDeep' }
+    };
+    const rStyle = roleStyles[user.role] || roleStyles.passenger;
+    const badgeEl = document.getElementById('header-role-badge');
+    badgeEl.textContent = rStyle.label;
+    badgeEl.className = `text-[10px] font-black uppercase px-2 py-0.5 rounded-full shrink-0 ${rStyle.cls}`;
+
+    document.getElementById('header-user-greeting').textContent = `${user.name} • ${user.phone}`;
+
+    // Sidebar Navigation
+    const sidebarNav = document.getElementById('sidebar-nav');
+    sidebarNav.innerHTML = navItems.map(item => {
+      const isActive = item.id === activeTab;
+      const pendingBadge = getNavBadgeCount(user, item.id);
+      return `
+        <button type="button" onclick="navigateTo('${item.id}')"
+          class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold transition ${
+            isActive
+              ? 'bg-brand-blue text-white shadow-md'
+              : 'text-slate-600 hover:text-brand-blue hover:bg-blue-50 border border-transparent'
+          }">
+          <span class="flex items-center gap-3">
+            <i class="fa-solid ${item.icon} w-4 text-center ${isActive ? 'text-brand-greenLight' : 'text-blue-500'}"></i>
+            <span>${escapeHtml(item.label)}</span>
+          </span>
+          ${pendingBadge > 0 ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-brand-green text-brand-blueDeep">${pendingBadge}</span>` : ''}
+        </button>
+      `;
+    }).join('');
+
+    // Mobile Bottom Navigation
+    const mobileNav = document.getElementById('mobile-bottom-nav');
+    mobileNav.innerHTML = navItems.map(item => {
+      const isActive = item.id === activeTab;
+      const pendingBadge = getNavBadgeCount(user, item.id);
+      return `
+        <button type="button" onclick="navigateTo('${item.id}')"
+          class="relative flex flex-col items-center justify-center py-1 px-2 rounded-xl transition flex-1 ${
+            isActive ? 'text-brand-blue bg-blue-50' : 'text-slate-600 hover:text-brand-blue'
+          }">
+          <i class="fa-solid ${item.icon} text-base mb-0.5"></i>
+          <span class="text-[10px] font-bold truncate max-w-[68px]">${escapeHtml(item.label)}</span>
+          ${pendingBadge > 0 ? `<span class="absolute top-0.5 right-3 w-4 h-4 rounded-full bg-brand-green text-brand-blueDeep text-[9px] font-black flex items-center justify-center border border-emerald-400">${pendingBadge}</span>` : ''}
+        </button>
+      `;
+    }).join('');
+
+    const main = document.getElementById('main-view');
+    if (activeTab === 'settings') {
+      main.innerHTML = renderSettingsView(user);
+      return;
+    }
+
+    if (user.role === 'passenger') {
+      if (activeTab === 'search') main.innerHTML = renderPassengerSearchView(user, 'seat');
+      else if (activeTab === 'parcel') main.innerHTML = renderPassengerSearchView(user, 'parcel');
+      else if (activeTab === 'bookings') main.innerHTML = renderPassengerBookingsView(user);
+      else if (activeTab === 'analytics') main.innerHTML = renderPassengerAnalyticsView(user);
+    } else if (user.role === 'admin') {
+      if (activeTab === 'overview') main.innerHTML = renderAdminOverviewView(user);
+      else if (activeTab === 'rides') main.innerHTML = renderAdminRidesView(user);
+      else if (activeTab === 'requests') main.innerHTML = renderAdminRequestsView(user);
+      else if (activeTab === 'rules') main.innerHTML = renderAdminRulesView(user);
+    } else if (user.role === 'vendor') {
+      if (activeTab === 'shared') main.innerHTML = renderVendorSharedView(user);
+      else if (activeTab === 'vendor-analytics') main.innerHTML = renderVendorAnalyticsView(user);
+    } else if (user.role === 'helper') {
+      main.innerHTML = renderHelperManifestView(user);
+    }
+  }
+
+  function getNavBadgeCount(user, tabId) {
+    if (user.role === 'admin' && tabId === 'requests') {
+      const pendingSeats = state.seatBookings.filter(b => b.status === 'pending').length;
+      const pendingParcels = state.parcelBookings.filter(p => p.status === 'pending').length;
+      return pendingSeats + pendingParcels;
+    }
+    if (user.role === 'vendor' && tabId === 'shared') {
+      return state.seatBookings.filter(b => b.vendorId === user.id && b.vendorStatus === 'accepted').length;
+    }
+    return 0;
+  }
+
+  // =========================================================
+  // 3. PASSENGER VIEWS & FLOWS
+  // =========================================================
+  function getCityDatalistHtml() {
+    return `
+      <datalist id="dailycab-cities">
+        ${state.backendConfig.popularCities.map(c => `<option value="${escapeHtml(c)}">`).join('')}
+      </datalist>
+    `;
+  }
+
+  function filterUpcomingRides(requireParcel = false) {
+    const today = Store.getOffsetDate(0);
+    return state.rides
+      .filter(r => r.date >= today)
+      .filter(r => !requireParcel || r.parcelEnabled)
+      .filter(r => {
+        if (passengerSearchFilter.date && r.date !== passengerSearchFilter.date) return false;
+        if (passengerSearchFilter.source && !r.source.toLowerCase().includes(passengerSearchFilter.source.toLowerCase())) return false;
+        if (passengerSearchFilter.destination && !r.destination.toLowerCase().includes(passengerSearchFilter.destination.toLowerCase())) return false;
+        return true;
+      })
+      .sort((a, b) => (a.date + a.departureTime).localeCompare(b.date + b.departureTime));
+  }
+
+  window.updatePassengerSearch = function (e) {
+    if (e) e.preventDefault();
+    passengerSearchFilter.date = (document.getElementById('pax-search-date')?.value || '').trim();
+    passengerSearchFilter.source = (document.getElementById('pax-search-src')?.value || '').trim();
+    passengerSearchFilter.destination = (document.getElementById('pax-search-dst')?.value || '').trim();
+    renderApp();
+  };
+
+  window.clearPassengerSearch = function () {
+    passengerSearchFilter = { date: '', source: '', destination: '' };
+    renderApp();
+  };
+
+  window.swapPassengerCities = function () {
+    const srcEl = document.getElementById('pax-search-src');
+    const dstEl = document.getElementById('pax-search-dst');
+    if (srcEl && dstEl) {
+      const tmp = srcEl.value;
+      srcEl.value = dstEl.value;
+      dstEl.value = tmp;
+      passengerSearchFilter.source = srcEl.value.trim();
+      passengerSearchFilter.destination = dstEl.value.trim();
+      renderApp();
+    }
+  };
+
+  function renderPassengerSearchView(user, mode) {
+    const isParcel = mode === 'parcel';
+    const rides = filterUpcomingRides(isParcel);
+
+    return `
+      <div class="space-y-6">
+        ${getCityDatalistHtml()}
+
+        <!-- Hero Search Banner -->
+        <div class="futuristic-card rounded-3xl p-5 sm:p-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+            <div>
+              <span class="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full ${isParcel ? 'bg-brand-greenLight text-lime-900 border border-emerald-300' : 'bg-blue-100 text-brand-blueDeep border border-blue-200'}">
+                <i class="fa-solid ${isParcel ? 'fa-box-open' : 'fa-taxi'}"></i>
+                ${isParcel ? 'Door-to-Door Highway Parcel' : 'Seat Sharing & Daily Rides'}
+              </span>
+              <h1 class="font-display font-black text-2xl text-brand-blueDeep mt-2">
+                ${isParcel ? 'Send a Parcel on Upcoming Rides' : 'Search & Book Your Ride'}
+              </h1>
+              <p class="text-xs text-slate-600 mt-0.5">
+                ${isParcel
+                  ? 'Enter source & destination to pick a ride, check probable parcel rates, and confirm.'
+                  : 'Search by travel date OR enter source & destination to view all upcoming rides.'}
+              </p>
+            </div>
+            <button type="button" onclick="navigateTo('${isParcel ? 'search' : 'parcel'}')"
+              class="self-start px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-xs font-bold text-brand-blue transition flex items-center gap-2">
+              <i class="fa-solid ${isParcel ? 'fa-chair' : 'fa-box'}"></i>
+              Switch to ${isParcel ? 'Seat Booking' : 'Parcel Booking'}
+            </button>
+          </div>
+
+          <form onsubmit="updatePassengerSearch(event)" class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+            <div class="sm:col-span-4">
+              <label class="block text-[11px] font-semibold text-slate-700 mb-1">Source City</label>
+              <input id="pax-search-src" list="dailycab-cities" type="text" value="${escapeHtml(passengerSearchFilter.source)}"
+                placeholder="e.g. Shrirampur"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 placeholder-slate-400">
+            </div>
+
+            <div class="sm:col-span-1 flex justify-center">
+              <button type="button" onclick="swapPassengerCities()" title="Swap Source & Destination"
+                class="w-10 h-10 rounded-xl bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 text-brand-blueDeep flex items-center justify-center transition">
+                <i class="fa-solid fa-right-left"></i>
+              </button>
+            </div>
+
+            <div class="sm:col-span-4">
+              <label class="block text-[11px] font-semibold text-slate-700 mb-1">Destination City</label>
+              <input id="pax-search-dst" list="dailycab-cities" type="text" value="${escapeHtml(passengerSearchFilter.destination)}"
+                placeholder="e.g. Pune"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 placeholder-slate-400">
+            </div>
+
+            <div class="sm:col-span-3">
+              <label class="block text-[11px] font-semibold text-slate-700 mb-1">Travel Date (Optional)</label>
+              <input id="pax-search-date" type="date" value="${escapeHtml(passengerSearchFilter.date)}"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            </div>
+
+            <div class="sm:col-span-12 flex flex-wrap items-center gap-2 pt-1">
+              <button type="submit" class="px-5 py-2.5 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider flex items-center gap-2">
+                <i class="fa-solid fa-magnifying-glass text-brand-greenLight"></i> Find Upcoming Rides
+              </button>
+              ${(passengerSearchFilter.date || passengerSearchFilter.source || passengerSearchFilter.destination)
+                ? `<button type="button" onclick="clearPassengerSearch()" class="px-4 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-xs font-semibold text-brand-blue">Show All Upcoming Days</button>`
+                : ''}
+            </div>
+          </form>
+        </div>
+
+        <!-- Available Rides List -->
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="font-display font-bold text-lg text-brand-blueDeep">
+              Available Rides (${rides.length})
+            </h2>
+            <span class="text-xs text-slate-600">Tap a ride to ${isParcel ? 'book parcel' : 'select seats & pay'}</span>
+          </div>
+
+          ${rides.length === 0 ? `
+            <div class="p-8 rounded-3xl bg-white border border-blue-200 text-center space-y-2 shadow-sm">
+              <i class="fa-solid fa-route text-3xl text-blue-300"></i>
+              <p class="text-sm font-semibold text-slate-700">No upcoming rides match your current filter.</p>
+              <button type="button" onclick="clearPassengerSearch()" class="px-4 py-2 rounded-xl bg-blue-50 text-brand-blue text-xs font-bold border border-blue-200">
+                View All Upcoming Rides
+              </button>
+            </div>
+          ` : `
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              ${rides.map(ride => renderRideCardForPassenger(ride, isParcel)).join('')}
+            </div>
+          `}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderRideCardForPassenger(ride, isParcel) {
+    const stats = Store.getRideStats(state, ride.id);
+    const isCapacityFull = stats.remainingPrimarySeats === 0;
+
+    return `
+      <div class="glass-panel-dark rounded-3xl p-5 hover-lift flex flex-col justify-between gap-4">
+        <div class="space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2 text-xs font-bold text-brand-blue">
+                <span><i class="fa-regular fa-calendar mr-1"></i>${escapeHtml(Store.formatDateLabel(ride.date))}</span>
+                <span class="text-blue-200">•</span>
+                <span><i class="fa-regular fa-clock mr-1"></i>${escapeHtml(Store.formatTime12h(ride.departureTime))}</span>
+              </div>
+              <div class="font-display font-bold text-lg text-brand-blueDeep mt-1 flex items-center gap-2 flex-wrap">
+                <span>${escapeHtml(ride.source)}</span>
+                <i class="fa-solid fa-arrow-right-long text-emerald-500 text-sm"></i>
+                <span>${escapeHtml(ride.destination)}</span>
+              </div>
+            </div>
+
+            <div class="text-right shrink-0">
+              <div class="text-xs text-slate-600">${isParcel ? 'Parcel from' : 'Per Seat'}</div>
+              <div class="font-display font-black text-xl text-brand-blue">
+                ${isParcel ? '₹120+' : Store.formatCurrency(ride.pricePerSeat)}
+              </div>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <span class="px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-brand-blueDeep font-medium">
+              <i class="fa-solid fa-car text-brand-blue mr-1.5"></i>${escapeHtml(ride.vehicleName)}
+            </span>
+            <span class="px-2.5 py-1 rounded-lg ${isCapacityFull ? 'bg-emerald-100 border-emerald-300 text-lime-900' : 'bg-blue-50 border-blue-200 text-brand-blue'} border font-semibold">
+              ${isCapacityFull
+                ? `<i class="fa-solid fa-bolt mr-1"></i>High Demand (Partner Cab Backup Available)`
+                : `<i class="fa-solid fa-chair mr-1"></i>${stats.remainingPrimarySeats} of ${ride.capacity} primary seats open`}
+            </span>
+            ${ride.parcelEnabled ? `
+              <span class="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-lime-900 font-semibold">
+                <i class="fa-solid fa-box mr-1"></i>Parcel OK
+              </span>` : ''}
+          </div>
+
+          ${ride.notes ? `<p class="text-xs text-slate-600">${escapeHtml(ride.notes)}</p>` : ''}
+        </div>
+
+        <div class="flex items-center gap-2 pt-2 border-t border-blue-200">
+          ${isParcel ? `
+            <button type="button" onclick="openParcelBookingModal('${ride.id}')"
+              class="flex-1 py-2.5 px-4 rounded-xl btn-cab-green font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2">
+              <i class="fa-solid fa-box-open"></i> Book Parcel on This Ride
+            </button>
+          ` : `
+            <button type="button" onclick="openSeatBookingModal('${ride.id}')"
+              class="flex-1 py-2.5 px-4 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2">
+              <i class="fa-solid fa-chair text-brand-greenLight"></i> Select Seats &amp; Book
+            </button>
+            ${ride.parcelEnabled ? `
+              <button type="button" onclick="openParcelBookingModal('${ride.id}')"
+                class="py-2.5 px-3.5 rounded-xl bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 text-xs font-bold text-lime-900 transition flex items-center gap-1.5">
+                <i class="fa-solid fa-box"></i> Parcel
+              </button>
+            ` : ''}
+          `}
+        </div>
+      </div>
+    `;
+  }
+
+  // --- Seat Booking Modal ---
+  window.openSeatBookingModal = function (rideId) {
+    const ride = state.rides.find(r => r.id === rideId);
+    if (!ride) return;
+    const user = getCurrentUser();
+    activeModalContext = {
+      type: 'seat',
+      step: 1,
+      rideId,
+      seats: 1,
+      pickupPoint: ride.source,
+      dropPoint: ride.destination,
+      preferredTime: ride.departureTime,
+      passengerPhone: user.phone,
+      paymentMethod: 'UPI (Google Pay / PhonePe)'
+    };
+    renderSeatBookingModal();
+  };
+
+  function renderSeatBookingModal() {
+    const ctx = activeModalContext;
+    const ride = state.rides.find(r => r.id === ctx.rideId);
+    const total = Number(ctx.seats) * Number(ride.pricePerSeat);
+    const modalRoot = document.getElementById('modal-root');
+    const modalCard = document.getElementById('modal-card');
+    modalRoot.classList.remove('hidden');
+    modalRoot.classList.add('flex');
+
+    if (ctx.step === 1) {
+      modalCard.innerHTML = `
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <span class="text-[11px] font-bold uppercase tracking-wider text-brand-blue">Step 1 of 2 • Select Seats &amp; Time</span>
+            <h3 class="font-display font-bold text-xl text-brand-blueDeep">${escapeHtml(ride.source)} → ${escapeHtml(ride.destination)}</h3>
+            <p class="text-xs text-slate-600">${escapeHtml(Store.formatDateLabel(ride.date))} • ${escapeHtml(Store.formatTime12h(ride.departureTime))} • ${escapeHtml(ride.vehicleName)}</p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-blue-50 hover:bg-blue-100 text-brand-blueDeep flex items-center justify-center">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+
+        <form onsubmit="goToSeatConfirmStep(event)" class="space-y-4">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Number of Seats</label>
+              <select id="bk-seats" onchange="updateSeatDraftPrice(${ride.pricePerSeat})"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+                ${[1, 2, 3, 4, 5, 6, 7].map(n => `<option value="${n}" ${Number(ctx.seats) === n ? 'selected' : ''}>${n} Seat${n > 1 ? 's' : ''}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Preferred Pickup Time</label>
+              <input id="bk-time" type="time" value="${escapeHtml(ctx.preferredTime)}" required
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Pickup Point</label>
+              <input id="bk-pickup" type="text" value="${escapeHtml(ctx.pickupPoint)}" required
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Drop Point</label>
+              <input id="bk-drop" type="text" value="${escapeHtml(ctx.dropPoint)}" required
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Contact Mobile Number</label>
+            <input id="bk-phone" type="tel" value="${escapeHtml(ctx.passengerPhone)}" required
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+          </div>
+
+          <div class="p-4 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-between">
+            <div>
+              <div class="text-xs font-bold text-brand-blueDeep">Estimated Total (${Store.formatCurrency(ride.pricePerSeat)} / seat)</div>
+              <div class="text-[11px] text-slate-600">Next: Review summary &amp; booking rules</div>
+            </div>
+            <div id="bk-live-total" class="font-display font-black text-2xl text-brand-blue">${Store.formatCurrency(total)}</div>
+          </div>
+
+          <button type="submit" class="w-full py-3 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider">
+            Continue to Confirmation &amp; Rules <i class="fa-solid fa-arrow-right ml-1 text-brand-greenLight"></i>
+          </button>
+        </form>
+      `;
+    } else if (ctx.step === 2) {
+      modalCard.innerHTML = `
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <span class="text-[11px] font-bold uppercase tracking-wider text-brand-blue">Step 2 of 2 • Booking Confirmation</span>
+            <h3 class="font-display font-bold text-xl text-brand-blueDeep">Review Summary &amp; Rules</h3>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-blue-50 hover:bg-blue-100 text-brand-blueDeep flex items-center justify-center">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+
+        <div class="space-y-4">
+          <div class="p-4 rounded-2xl bg-blue-50/60 border border-blue-200 space-y-2 text-xs">
+            <div class="flex justify-between"><span class="text-slate-600">Route</span><span class="font-bold text-brand-blueDeep">${escapeHtml(ride.source)} → ${escapeHtml(ride.destination)}</span></div>
+            <div class="flex justify-between"><span class="text-slate-600">Date &amp; Departure</span><span class="font-semibold text-brand-blue">${escapeHtml(Store.formatDateLabel(ride.date))} • ${escapeHtml(Store.formatTime12h(ctx.preferredTime))}</span></div>
+            <div class="flex justify-between"><span class="text-slate-600">Vehicle</span><span class="font-semibold text-slate-800">${escapeHtml(ride.vehicleName)}</span></div>
+            <div class="flex justify-between"><span class="text-slate-600">Pickup → Drop</span><span class="font-semibold text-slate-800">${escapeHtml(ctx.pickupPoint)} → ${escapeHtml(ctx.dropPoint)}</span></div>
+            <div class="flex justify-between"><span class="text-slate-600">Seats Booked</span><span class="font-bold text-brand-blue">${ctx.seats} Seat${ctx.seats > 1 ? 's' : ''} × ${Store.formatCurrency(ride.pricePerSeat)}</span></div>
+            <div class="pt-2 border-t border-blue-200 flex justify-between items-center">
+              <span class="font-bold text-sm text-brand-blueDeep">Total Amount to Pay</span>
+              <span class="font-display font-black text-2xl text-brand-blue">${Store.formatCurrency(total)}</span>
+            </div>
+          </div>
+
+          <div class="p-4 rounded-2xl bg-brand-greenLight border border-lime-300 space-y-2">
+            <span class="text-xs font-bold uppercase tracking-wider text-lime-900 flex items-center gap-1.5">
+              <i class="fa-solid fa-server"></i> Booking Rules (Live Backend Policy)
+            </span>
+            <ul class="space-y-1.5 text-xs text-slate-700 list-disc pl-4">
+              ${state.backendConfig.bookingRules.map(rule => `<li>${escapeHtml(rule)}</li>`).join('')}
+            </ul>
+          </div>
+
+          <div class="flex items-center gap-3">
+            <button type="button" onclick="activeModalContext.step = 1; renderSeatBookingModal();"
+              class="px-4 py-3 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-xs font-bold text-brand-blue">
+              Back
+            </button>
+            <button type="button" onclick="confirmSeatAndOpenGateway()"
+              class="flex-1 py-3 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider">
+              Confirm Booking &amp; Proceed to Pay <i class="fa-solid fa-lock ml-1 text-brand-greenLight"></i>
+            </button>
+          </div>
+        </div>
+      `;
+    } else if (ctx.step === 3) {
+      modalCard.innerHTML = `
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <span class="text-[11px] font-bold uppercase tracking-wider text-brand-blue">Payment Gateway Redirect</span>
+            <h3 class="font-display font-bold text-xl text-brand-blueDeep">Complete Payment (${Store.formatCurrency(total)})</h3>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-blue-50 hover:bg-blue-100 text-brand-blueDeep flex items-center justify-center">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+
+        <div class="space-y-4">
+          <div class="p-3.5 rounded-2xl bg-blue-100/80 border border-blue-300 text-xs text-brand-blueDeep flex items-center gap-2.5">
+            <i class="fa-solid fa-shield-halved text-brand-blue text-lg"></i>
+            <div>
+              <div class="font-bold">Booking Request Created: ${escapeHtml(ctx.createdBookingId)}</div>
+              <div class="text-[11px] text-slate-600">Choose a payment option below to simulate the gateway redirect, or pay after Admin confirmation.</div>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            ${['UPI (Google Pay / PhonePe / Paytm)', 'Debit / Credit Card', 'Net Banking', 'Pay After Admin Approval'].map((method, idx) => `
+              <label class="flex items-center justify-between p-3.5 rounded-xl bg-slate-50 border border-blue-200 cursor-pointer hover:border-brand-blue transition">
+                <span class="flex items-center gap-3 text-xs font-semibold text-slate-900">
+                  <input type="radio" name="gw-method" value="${escapeHtml(method)}" ${idx === 0 ? 'checked' : ''} class="accent-blue-600">
+                  <span>${escapeHtml(method)}</span>
+                </span>
+                <i class="fa-solid ${idx === 0 ? 'fa-qrcode text-brand-blue' : idx === 1 ? 'fa-credit-card text-blue-600' : idx === 2 ? 'fa-building-columns text-sky-700' : 'fa-clock text-emerald-600'}"></i>
+              </label>
+            `).join('')}
+          </div>
+
+          <button type="button" onclick="finalizePaymentGateway()"
+            class="w-full py-3.5 rounded-xl btn-cab-green font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2">
+            <i class="fa-solid fa-check-double"></i> Authorize &amp; Finish Booking
+          </button>
+        </div>
+      `;
+    }
+  }
+
+  window.updateSeatDraftPrice = function (pricePerSeat) {
+    const seats = Number(document.getElementById('bk-seats').value || 1);
+    const el = document.getElementById('bk-live-total');
+    if (el) el.textContent = Store.formatCurrency(seats * pricePerSeat);
+  };
+
+  window.goToSeatConfirmStep = function (e) {
+    e.preventDefault();
+    activeModalContext.seats = Number(document.getElementById('bk-seats').value || 1);
+    activeModalContext.preferredTime = document.getElementById('bk-time').value;
+    activeModalContext.pickupPoint = document.getElementById('bk-pickup').value.trim();
+    activeModalContext.dropPoint = document.getElementById('bk-drop').value.trim();
+    activeModalContext.passengerPhone = document.getElementById('bk-phone').value.trim();
+    activeModalContext.step = 2;
+    renderSeatBookingModal();
+  };
+
+  window.confirmSeatAndOpenGateway = function () {
+    const ctx = activeModalContext;
+    const user = getCurrentUser();
+    const ride = state.rides.find(r => r.id === ctx.rideId);
+    const newId = Store.generateId('BK');
+    const total = ctx.seats * ride.pricePerSeat;
+
+    state.seatBookings.unshift({
+      id: newId,
+      rideId: ride.id,
+      passengerId: user.id,
+      passengerName: user.name,
+      passengerPhone: ctx.passengerPhone || user.phone,
+      seats: ctx.seats,
+      pickupPoint: ctx.pickupPoint,
+      dropPoint: ctx.dropPoint,
+      preferredTime: ctx.preferredTime,
+      unitPrice: ride.pricePerSeat,
+      totalAmount: total,
+      paymentMethod: 'Gateway Pending',
+      paymentStatus: 'Pending',
+      status: 'pending',
+      vendorId: null,
+      vendorStatus: null,
+      vendorSettlementToAdmin: 0,
+      adminNote: 'Awaiting admin clarification & approval.',
+      createdAt: Store.getOffsetDate(0)
+    });
+
+    Store.saveState(state);
+    ctx.createdBookingId = newId;
+    ctx.step = 3;
+    renderSeatBookingModal();
+  };
+
+  window.finalizePaymentGateway = function () {
+    const methodEl = document.querySelector('input[name="gw-method"]:checked');
+    const method = methodEl ? methodEl.value : 'UPI';
+    const booking = state.seatBookings.find(b => b.id === activeModalContext.createdBookingId);
+    if (booking) {
+      booking.paymentMethod = method;
+      booking.paymentStatus = method.includes('After') ? 'Pay Later' : 'Paid';
+      Store.saveState(state);
+    }
+    closeModal();
+    activeTab = 'bookings';
+    showToast(`Booking ${activeModalContext.createdBookingId} submitted! Admin will contact & confirm shortly.`, 'success');
+    renderApp();
+  };
+
+  // --- Parcel Booking Modal ---
+  window.openParcelBookingModal = function (rideId) {
+    const ride = state.rides.find(r => r.id === rideId);
+    if (!ride) return;
+    activeModalContext = {
+      type: 'parcel',
+      step: 1,
+      rideId,
+      parcelType: state.backendConfig.parcelTypes[0],
+      parcelCategory: state.backendConfig.parcelCategories[0].id,
+      weightId: state.backendConfig.parcelWeights[0].id,
+      receiverName: '',
+      receiverPhone: ''
+    };
+    renderParcelBookingModal();
+  };
+
+  function renderParcelBookingModal() {
+    const ctx = activeModalContext;
+    const ride = state.rides.find(r => r.id === ctx.rideId);
+    const rate = Store.calculateParcelPriceRange(state, ctx.weightId, ctx.parcelCategory);
+    const modalRoot = document.getElementById('modal-root');
+    const modalCard = document.getElementById('modal-card');
+    modalRoot.classList.remove('hidden');
+    modalRoot.classList.add('flex');
+
+    if (ctx.step === 1) {
+      modalCard.innerHTML = `
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <span class="text-[11px] font-bold uppercase tracking-wider text-lime-800">Step 1 of 2 • Parcel Details</span>
+            <h3 class="font-display font-bold text-xl text-brand-blueDeep">Send Parcel: ${escapeHtml(ride.source)} → ${escapeHtml(ride.destination)}</h3>
+            <p class="text-xs text-slate-600">${escapeHtml(Store.formatDateLabel(ride.date))} • ${escapeHtml(Store.formatTime12h(ride.departureTime))}</p>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-blue-50 hover:bg-blue-100 text-brand-blueDeep flex items-center justify-center">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+
+        <form onsubmit="goToParcelConfirmStep(event)" class="space-y-3.5">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Type of Parcel</label>
+            <select id="pcl-type" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+              ${state.backendConfig.parcelTypes.map(t => `<option value="${escapeHtml(t)}" ${ctx.parcelType === t ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('')}
+            </select>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Parcel Category</label>
+              <select id="pcl-cat" onchange="refreshParcelEstimate()" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+                ${state.backendConfig.parcelCategories.map(c => `<option value="${escapeHtml(c.id)}" ${ctx.parcelCategory === c.id ? 'selected' : ''}>${escapeHtml(c.label)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Weight Category</label>
+              <select id="pcl-weight" onchange="refreshParcelEstimate()" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+                ${state.backendConfig.parcelWeights.map(w => `<option value="${escapeHtml(w.id)}" ${ctx.weightId === w.id ? 'selected' : ''}>${escapeHtml(w.label)}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Receiver Name</label>
+              <input id="pcl-rname" type="text" required value="${escapeHtml(ctx.receiverName)}" placeholder="Full name"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Receiver Mobile</label>
+              <input id="pcl-rphone" type="tel" required value="${escapeHtml(ctx.receiverPhone)}" placeholder="10-digit mobile"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            </div>
+          </div>
+
+          <div class="p-4 rounded-2xl bg-brand-greenLight border border-lime-300 flex items-center justify-between">
+            <div>
+              <div class="text-xs font-bold text-lime-900">Probable Price Range</div>
+              <div class="text-[11px] text-lime-900/80">Final fare confirmed by admin at weight check</div>
+            </div>
+            <div id="pcl-probable-range" class="font-display font-black text-xl text-brand-blueDeep">
+              ${Store.formatCurrency(rate.min)} – ${Store.formatCurrency(rate.max)}
+            </div>
+          </div>
+
+          <button type="submit" class="w-full py-3 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider">
+            Review Parcel &amp; Rules <i class="fa-solid fa-arrow-right ml-1 text-brand-greenLight"></i>
+          </button>
+        </form>
+      `;
+    } else {
+      modalCard.innerHTML = `
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <span class="text-[11px] font-bold uppercase tracking-wider text-brand-blue">Step 2 of 2 • Parcel Confirmation</span>
+            <h3 class="font-display font-bold text-xl text-brand-blueDeep">Confirm Parcel Booking</h3>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-blue-50 hover:bg-blue-100 text-brand-blueDeep flex items-center justify-center">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+
+        <div class="space-y-4">
+          <div class="p-4 rounded-2xl bg-blue-50/60 border border-blue-200 space-y-2 text-xs">
+            <div class="flex justify-between"><span class="text-slate-600">Route &amp; Date</span><span class="font-bold text-brand-blueDeep">${escapeHtml(ride.source)} → ${escapeHtml(ride.destination)} (${escapeHtml(Store.formatDateLabel(ride.date))})</span></div>
+            <div class="flex justify-between"><span class="text-slate-600">Parcel Type</span><span class="font-semibold text-slate-900">${escapeHtml(ctx.parcelType)}</span></div>
+            <div class="flex justify-between"><span class="text-slate-600">Category</span><span class="font-semibold text-brand-blue">${escapeHtml(rate.categoryLabel)}</span></div>
+            <div class="flex justify-between"><span class="text-slate-600">Weight Category</span><span class="font-semibold text-slate-900">${escapeHtml(rate.weightLabel)}</span></div>
+            <div class="flex justify-between"><span class="text-slate-600">Receiver</span><span class="font-semibold text-slate-900">${escapeHtml(ctx.receiverName)} (${escapeHtml(ctx.receiverPhone)})</span></div>
+            <div class="pt-2 border-t border-blue-200 flex justify-between items-center">
+              <span class="font-bold text-sm text-brand-blueDeep">Probable Rate Range</span>
+              <span class="font-display font-black text-xl text-lime-900">${Store.formatCurrency(rate.min)} – ${Store.formatCurrency(rate.max)}</span>
+            </div>
+          </div>
+
+          <div class="p-4 rounded-2xl bg-brand-greenLight border border-lime-300 space-y-2">
+            <div class="text-xs font-bold uppercase tracking-wider text-lime-900 flex items-center gap-1.5">
+              <i class="fa-solid fa-server"></i> Parcel Rules (Backend Policy)
+            </div>
+            <ul class="space-y-1.5 text-xs text-slate-700 list-disc pl-4">
+              ${state.backendConfig.parcelRules.map(rule => `<li>${escapeHtml(rule)}</li>`).join('')}
+            </ul>
+          </div>
+
+          <div class="flex items-center gap-3">
+            <button type="button" onclick="activeModalContext.step = 1; renderParcelBookingModal();"
+              class="px-4 py-3 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-xs font-bold text-brand-blue">
+              Back
+            </button>
+            <button type="button" onclick="confirmParcelBooking()"
+              class="flex-1 py-3 rounded-xl btn-cab-green font-black text-xs uppercase tracking-wider">
+              Confirm Parcel Request <i class="fa-solid fa-box-open ml-1"></i>
+            </button>
+          </div>
+        </div>
+      `;
+    }
+  }
+
+  window.refreshParcelEstimate = function () {
+    const wId = document.getElementById('pcl-weight').value;
+    const catId = document.getElementById('pcl-cat').value;
+    const rate = Store.calculateParcelPriceRange(state, wId, catId);
+    const el = document.getElementById('pcl-probable-range');
+    if (el) el.textContent = `${Store.formatCurrency(rate.min)} – ${Store.formatCurrency(rate.max)}`;
+  };
+
+  window.goToParcelConfirmStep = function (e) {
+    e.preventDefault();
+    activeModalContext.parcelType = document.getElementById('pcl-type').value;
+    activeModalContext.parcelCategory = document.getElementById('pcl-cat').value;
+    activeModalContext.weightId = document.getElementById('pcl-weight').value;
+    activeModalContext.receiverName = document.getElementById('pcl-rname').value.trim();
+    activeModalContext.receiverPhone = document.getElementById('pcl-rphone').value.trim();
+    activeModalContext.step = 2;
+    renderParcelBookingModal();
+  };
+
+  window.confirmParcelBooking = function () {
+    const ctx = activeModalContext;
+    const user = getCurrentUser();
+    const ride = state.rides.find(r => r.id === ctx.rideId);
+    const rate = Store.calculateParcelPriceRange(state, ctx.weightId, ctx.parcelCategory);
+    const newId = Store.generateId('PCL');
+
+    state.parcelBookings.unshift({
+      id: newId,
+      rideId: ride.id,
+      passengerId: user.id,
+      senderName: user.name,
+      senderPhone: user.phone,
+      receiverName: ctx.receiverName,
+      receiverPhone: ctx.receiverPhone,
+      source: ride.source,
+      destination: ride.destination,
+      parcelType: ctx.parcelType,
+      parcelCategory: ctx.parcelCategory,
+      weightId: ctx.weightId,
+      weightLabel: rate.weightLabel,
+      probableMin: rate.min,
+      probableMax: rate.max,
+      finalAmount: Math.round((rate.min + rate.max) / 2),
+      status: 'pending',
+      vendorId: null,
+      adminNote: 'Parcel request raised. Admin will confirm pickup details.',
+      createdAt: Store.getOffsetDate(0)
+    });
+
+    Store.saveState(state);
+    closeModal();
+    activeTab = 'bookings';
+    showToast(`Parcel request ${newId} raised for Admin approval!`, 'success');
+    renderApp();
+  };
+
+  // --- Passenger My Bookings View ---
+  function renderPassengerBookingsView(user) {
+    const mySeats = state.seatBookings.filter(b => b.passengerId === user.id);
+    const myParcels = state.parcelBookings.filter(p => p.passengerId === user.id);
+
+    const statusBadge = {
+      pending: 'bg-brand-green text-brand-blueDeep border-lime-600',
+      approved: 'bg-blue-600 text-white border-blue-700',
+      shared_vendor: 'bg-blue-100 text-brand-blueDeep border-blue-300',
+      completed: 'bg-brand-blue text-white border-brand-blue',
+      delivered: 'bg-brand-blue text-white border-brand-blue',
+      in_transit: 'bg-brand-green text-brand-blueDeep border-lime-600',
+      rejected: 'bg-rose-100 text-rose-800 border-rose-200'
+    };
+
+    return `
+      <div class="space-y-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h1 class="font-display font-black text-2xl text-brand-blueDeep">My Trips &amp; Parcels</h1>
+            <p class="text-xs text-slate-600">Track live approval status, assigned partner cabs, and parcel updates.</p>
+          </div>
+          <button type="button" onclick="navigateTo('search')" class="self-start px-4 py-2 rounded-xl btn-bio-electric text-xs font-bold">
+            + Book Another Ride
+          </button>
+        </div>
+
+        <!-- Seat Bookings -->
+        <div class="space-y-3">
+          <h2 class="font-display font-bold text-base text-brand-blueDeep flex items-center gap-2">
+            <i class="fa-solid fa-chair text-brand-blue"></i> Seat Bookings (${mySeats.length})
+          </h2>
+          ${mySeats.length === 0 ? `<p class="text-xs text-slate-600 p-4 rounded-2xl bg-white border border-blue-200">No seat bookings yet.</p>` : `
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              ${mySeats.map(b => {
+                const ride = state.rides.find(r => r.id === b.rideId);
+                const vendor = b.vendorId ? state.users.find(u => u.id === b.vendorId) : null;
+                return `
+                  <div class="glass-panel-dark rounded-2xl p-4 space-y-2.5">
+                    <div class="flex items-start justify-between gap-2">
+                      <div>
+                        <span class="text-[11px] font-mono text-slate-600">${escapeHtml(b.id)}</span>
+                        <div class="font-display font-bold text-base text-brand-blueDeep">
+                          ${ride ? `${escapeHtml(ride.source)} → ${escapeHtml(ride.destination)}` : 'Ride'}
+                        </div>
+                        <div class="text-xs text-brand-blue font-semibold">
+                          ${ride ? `${escapeHtml(Store.formatDateLabel(ride.date))} • ${escapeHtml(Store.formatTime12h(b.preferredTime))}` : ''}
+                        </div>
+                      </div>
+                      <span class="px-2.5 py-1 rounded-full border text-[10px] font-bold uppercase ${statusBadge[b.status] || statusBadge.pending}">
+                        ${escapeHtml(b.status.replace('_', ' '))}
+                      </span>
+                    </div>
+                    <div class="flex flex-wrap gap-3 text-xs text-slate-600">
+                      <span><strong class="text-slate-900">${b.seats}</strong> Seat${b.seats > 1 ? 's' : ''}</span>
+                      <span>•</span>
+                      <span>Total: <strong class="text-brand-blue">${Store.formatCurrency(b.totalAmount)}</strong></span>
+                      <span>•</span>
+                      <span>Payment: <strong class="text-slate-900">${escapeHtml(b.paymentStatus)}</strong> (${escapeHtml(b.paymentMethod)})</span>
+                    </div>
+                    ${vendor ? `
+                      <div class="p-2.5 rounded-xl bg-blue-100/80 border border-blue-300 text-xs text-brand-blueDeep flex items-center justify-between gap-2">
+                        <span><i class="fa-solid fa-car-side mr-1.5 text-brand-blue"></i>Partner Cab: <strong>${escapeHtml(vendor.name)}</strong> (${escapeHtml(vendor.vehicleNumber || '')})</span>
+                        <a href="tel:${escapeHtml(vendor.phone)}" class="px-2.5 py-1 rounded-lg bg-brand-green text-brand-blueDeep font-bold hover:bg-emerald-300">Call</a>
+                      </div>
+                    ` : ''}
+                    ${b.adminNote ? `<p class="text-[11px] text-slate-600 italic"><i class="fa-solid fa-comment-dots mr-1"></i>${escapeHtml(b.adminNote)}</p>` : ''}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </div>
+
+        <!-- Parcel Bookings -->
+        <div class="space-y-3">
+          <h2 class="font-display font-bold text-base text-brand-blueDeep flex items-center gap-2">
+            <i class="fa-solid fa-box-open text-emerald-500"></i> Parcel Bookings (${myParcels.length})
+          </h2>
+          ${myParcels.length === 0 ? `<p class="text-xs text-slate-600 p-4 rounded-2xl bg-white border border-blue-200">No parcel requests yet.</p>` : `
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              ${myParcels.map(p => `
+                <div class="glass-panel-dark rounded-2xl p-4 space-y-2">
+                  <div class="flex items-start justify-between gap-2">
+                    <div>
+                      <span class="text-[11px] font-mono text-slate-600">${escapeHtml(p.id)}</span>
+                      <div class="font-display font-bold text-base text-brand-blueDeep">${escapeHtml(p.source)} → ${escapeHtml(p.destination)}</div>
+                      <div class="text-xs text-lime-800 font-semibold">${escapeHtml(p.parcelType)} • ${escapeHtml(p.parcelCategory)}</div>
+                    </div>
+                    <span class="px-2.5 py-1 rounded-full border text-[10px] font-bold uppercase ${statusBadge[p.status] || statusBadge.pending}">
+                      ${escapeHtml(p.status.replace('_', ' '))}
+                    </span>
+                  </div>
+                  <div class="text-xs text-slate-600 flex flex-wrap gap-3">
+                    <span>Weight: <strong class="text-slate-900">${escapeHtml(p.weightLabel)}</strong></span>
+                    <span>•</span>
+                    <span>Probable Rate: <strong class="text-lime-900">${Store.formatCurrency(p.probableMin)} – ${Store.formatCurrency(p.probableMax)}</strong></span>
+                  </div>
+                  <div class="text-xs text-slate-600">Receiver: ${escapeHtml(p.receiverName)} (${escapeHtml(p.receiverPhone)})</div>
+                </div>
+              `).join('')}
+            </div>
+          `}
+        </div>
+      </div>
+    `;
+  }
+
+  // --- Passenger Analytics & Cost Savings View ---
+  function renderPassengerAnalyticsView(user) {
+    const activeTrips = state.seatBookings.filter(b => b.passengerId === user.id && b.status !== 'rejected');
+    const completedTrips = activeTrips.filter(b => b.status === 'completed' || b.status === 'approved' || b.status === 'shared_vendor');
+    const totalTripsCount = completedTrips.length;
+    const totalSeatsBooked = completedTrips.reduce((s, b) => s + Number(b.seats || 0), 0);
+    const totalSpentOnSeats = completedTrips.reduce((s, b) => s + Number(b.totalAmount || 0), 0);
+    const baselineCost = totalSeatsBooked * state.backendConfig.alternativeTravelBaselinePerTrip;
+    const moneySaved = Math.max(0, baselineCost - totalSpentOnSeats);
+    const parcelsSent = state.parcelBookings.filter(p => p.passengerId === user.id && p.status !== 'rejected').length;
+    const approxKm = totalTripsCount * 165;
+    const co2SavedKg = Math.round(totalTripsCount * 14.5);
+
+    return `
+      <div class="space-y-6">
+        <div class="rounded-3xl p-6 bg-brand-blue text-white shadow-xl border-b-4 border-brand-green">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <span class="bg-brand-green text-brand-blueDeep px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider">
+                <i class="fa-solid fa-award mr-1"></i> Smart Commuter Impact
+              </span>
+              <h1 class="font-display font-black text-2xl sm:text-3xl text-white mt-3">
+                You've Saved <span class="text-brand-greenLight">${Store.formatCurrency(moneySaved)}</span> with DailyCab!
+              </h1>
+              <p class="text-xs sm:text-sm text-sky-50 mt-1">
+                Compared to multi-leg public buses + auto transfers or private cabs on the Shrirampur ⇄ Pune corridor.
+              </p>
+            </div>
+            <button type="button" onclick="navigateTo('search')" class="shrink-0 px-5 py-3 rounded-xl btn-cab-green font-black text-xs uppercase tracking-wider">
+              Book Next Trip &amp; Save More
+            </button>
+          </div>
+        </div>
+
+        <!-- KPI Grid -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="glass-panel-dark rounded-2xl p-4">
+            <div class="text-xs text-slate-600 mb-1">Times Traveled</div>
+            <div class="font-display font-black text-2xl text-brand-blueDeep">${totalTripsCount} <span class="text-xs font-semibold text-brand-blue">(${totalSeatsBooked} seats)</span></div>
+          </div>
+          <div class="glass-panel-dark rounded-2xl p-4">
+            <div class="text-xs text-slate-600 mb-1">Total Cost Saved</div>
+            <div class="font-display font-black text-2xl text-brand-blue">${Store.formatCurrency(moneySaved)}</div>
+          </div>
+          <div class="glass-panel-dark rounded-2xl p-4 bg-brand-greenLight/70 border-lime-300">
+            <div class="text-xs text-lime-900 mb-1">Parcels Sent</div>
+            <div class="font-display font-black text-2xl text-lime-900">${parcelsSent}</div>
+          </div>
+          <div class="glass-panel-dark rounded-2xl p-4">
+            <div class="text-xs text-slate-600 mb-1">Distance &amp; CO₂ Saved</div>
+            <div class="font-display font-black text-2xl text-brand-blueDeep">${approxKm} km <span class="text-xs font-semibold text-brand-blue">/ ${co2SavedKg}kg</span></div>
+          </div>
+        </div>
+
+        <!-- Savings Comparison Bar -->
+        <div class="glass-panel-dark rounded-3xl p-5 sm:p-6 space-y-4">
+          <h2 class="font-display font-bold text-lg text-brand-blueDeep">Your Travel Spend vs Regular Transport</h2>
+          <div class="space-y-3 text-xs">
+            <div>
+              <div class="flex justify-between mb-1">
+                <span class="text-slate-600 font-semibold">Typical Bus + Auto / Private Taxi Cost</span>
+                <span class="font-bold text-slate-800">${Store.formatCurrency(baselineCost)}</span>
+              </div>
+              <div class="h-3 rounded-full bg-slate-100 overflow-hidden">
+                <div class="h-full bg-slate-400 rounded-full" style="width: 100%"></div>
+              </div>
+            </div>
+            <div>
+              <div class="flex justify-between mb-1">
+                <span class="text-brand-blue font-semibold">Your DailyCab Total Spend</span>
+                <span class="font-bold text-brand-blue">${Store.formatCurrency(totalSpentOnSeats)}</span>
+              </div>
+              <div class="h-3 rounded-full bg-blue-100 overflow-hidden">
+                <div class="h-full bg-brand-green rounded-full" style="width: ${baselineCost > 0 ? Math.min(100, Math.round((totalSpentOnSeats / baselineCost) * 100)) : 0}%"></div>
+              </div>
+            </div>
+          </div>
+          <p class="text-xs text-slate-600">
+            Keep booking seat-sharing rides on DailyCab to unlock Priority Boarding and zero-fee rescheduling!
+          </p>
+        </div>
+      </div>
+    `;
+  }
+
+  // =========================================================
+  // 4. ADMIN VIEWS & FLOWS
+  // =========================================================
+  function renderAdminOverviewView() {
+    const activeSeatBookings = state.seatBookings.filter(b => b.status !== 'rejected');
+    const peopleTransported = activeSeatBookings
+      .filter(b => b.status === 'approved' || b.status === 'shared_vendor' || b.status === 'completed')
+      .reduce((s, b) => s + Number(b.seats || 0), 0);
+    const parcelsTransported = state.parcelBookings
+      .filter(p => p.status === 'approved' || p.status === 'in_transit' || p.status === 'delivered').length;
+    const seatsSharedWithVendors = activeSeatBookings
+      .filter(b => !!b.vendorId)
+      .reduce((s, b) => s + Number(b.seats || 0), 0);
+
+    const directSeatRevenue = activeSeatBookings
+      .filter(b => !b.vendorId && (b.status === 'approved' || b.status === 'completed'))
+      .reduce((s, b) => s + Number(b.totalAmount || 0), 0);
+    const vendorSettlementEarnings = activeSeatBookings
+      .filter(b => !!b.vendorId)
+      .reduce((s, b) => s + Number(b.vendorSettlementToAdmin || 0), 0);
+    const parcelRevenue = state.parcelBookings
+      .filter(p => p.status === 'approved' || p.status === 'in_transit' || p.status === 'delivered')
+      .reduce((s, p) => s + Number(p.finalAmount || 0), 0);
+    const totalAdminEarnings = directSeatRevenue + vendorSettlementEarnings + parcelRevenue;
+
+    const pendingSeatsCount = state.seatBookings.filter(b => b.status === 'pending').length;
+    const pendingParcelsCount = state.parcelBookings.filter(p => p.status === 'pending').length;
+    const overbookedRides = state.rides
+      .map(r => Store.getRideStats(state, r.id))
+      .filter(s => s && s.overflowSeats > 0);
+
+    return `
+      <div class="space-y-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 class="font-display font-black text-2xl text-brand-blueDeep">Admin Command &amp; Analytics</h1>
+            <p class="text-xs text-slate-600">Live operational overview of passengers, parcels, vendor sharing, and revenue.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="navigateTo('rides')" class="px-4 py-2.5 rounded-xl btn-bio-electric text-xs font-bold">
+              + Post New Ride
+            </button>
+            <button type="button" onclick="navigateTo('requests')" class="px-4 py-2.5 rounded-xl btn-cab-green text-xs font-black">
+              Review Requests (${pendingSeatsCount + pendingParcelsCount})
+            </button>
+          </div>
+        </div>
+
+        <!-- KPI Grid -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="futuristic-card rounded-2xl p-4">
+            <div class="text-xs text-slate-600 mb-1">People Transported</div>
+            <div class="font-display font-black text-3xl text-brand-blueDeep">${peopleTransported}</div>
+            <div class="text-[11px] text-brand-blue mt-1 font-semibold"><i class="fa-solid fa-users mr-1"></i>Approved &amp; Shared Seats</div>
+          </div>
+          <div class="futuristic-card rounded-2xl p-4 bg-brand-greenLight/70 border-lime-300">
+            <div class="text-xs text-lime-900 mb-1">Parcels Transported</div>
+            <div class="font-display font-black text-3xl text-lime-900">${parcelsTransported}</div>
+            <div class="text-[11px] text-lime-800 mt-1 font-semibold"><i class="fa-solid fa-box mr-1"></i>Active &amp; Delivered</div>
+          </div>
+          <div class="futuristic-card rounded-2xl p-4">
+            <div class="text-xs text-slate-600 mb-1">Seats Shared w/ Vendors</div>
+            <div class="font-display font-black text-3xl text-brand-blue">${seatsSharedWithVendors}</div>
+            <div class="text-[11px] text-slate-600 mt-1 font-semibold"><i class="fa-solid fa-handshake mr-1 text-emerald-500"></i>Partner Fleet Overflow</div>
+          </div>
+          <div class="rounded-2xl p-4 bg-brand-blue text-white shadow-lg border-b-4 border-brand-green">
+            <div class="text-xs text-sky-50 mb-1">Total App Earnings</div>
+            <div class="font-display font-black text-3xl text-brand-greenLight">${Store.formatCurrency(totalAdminEarnings)}</div>
+            <div class="text-[11px] text-sky-50 mt-1">Direct + Parcels + Vendor Share</div>
+          </div>
+        </div>
+
+        <!-- Overflow Alerts & Revenue Breakdown -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div class="lg:col-span-7 glass-panel-dark rounded-3xl p-5 space-y-4">
+            <div class="flex items-center justify-between">
+              <h2 class="font-display font-bold text-lg text-brand-blueDeep">Overflow Rides Ready for Vendor Share</h2>
+              <span class="text-xs text-lime-900 bg-emerald-100 px-2.5 py-1 rounded-full font-bold">${overbookedRides.length} Ride(s)</span>
+            </div>
+
+            ${overbookedRides.length === 0 ? `
+              <p class="text-xs text-slate-600">No rides currently exceed capacity.</p>
+            ` : overbookedRides.map(s => `
+              <div class="p-4 rounded-2xl bg-brand-greenLight border border-lime-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div class="font-bold text-sm text-brand-blueDeep">${escapeHtml(s.ride.source)} → ${escapeHtml(s.ride.destination)}</div>
+                  <div class="text-xs text-slate-600">${escapeHtml(Store.formatDateLabel(s.ride.date))} • ${escapeHtml(Store.formatTime12h(s.ride.departureTime))} • ${escapeHtml(s.ride.vehicleName)}</div>
+                  <div class="text-xs text-lime-900 font-bold mt-1">
+                    ${s.totalRequestedSeats} seats requested on ${s.ride.capacity}-seat cab (+${s.overflowSeats} extra seats!)
+                  </div>
+                </div>
+                <button type="button" onclick="adminRequestFilter='pending'; navigateTo('requests')"
+                  class="shrink-0 px-4 py-2 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider">
+                  Assign to Vendor
+                </button>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="lg:col-span-5 glass-panel-dark rounded-3xl p-5 space-y-4">
+            <h2 class="font-display font-bold text-lg text-brand-blueDeep">Earnings Breakdown</h2>
+            <div class="space-y-3 text-xs">
+              <div class="flex justify-between p-3 rounded-xl bg-blue-50">
+                <span class="text-slate-700 font-medium">Direct Cab Seat Revenue</span>
+                <span class="font-bold text-brand-blue">${Store.formatCurrency(directSeatRevenue)}</span>
+              </div>
+              <div class="flex justify-between p-3 rounded-xl bg-emerald-50">
+                <span class="text-slate-700 font-medium">Parcel Transit Revenue</span>
+                <span class="font-bold text-lime-900">${Store.formatCurrency(parcelRevenue)}</span>
+              </div>
+              <div class="flex justify-between p-3 rounded-xl bg-blue-50">
+                <span class="text-slate-700 font-medium">Vendor Shared Settlements</span>
+                <span class="font-bold text-brand-blueDeep">${Store.formatCurrency(vendorSettlementEarnings)}</span>
+              </div>
+              <div class="flex justify-between p-3.5 rounded-xl bg-brand-blue text-white border-b-2 border-brand-green">
+                <span class="font-bold">Net Application Earnings</span>
+                <span class="font-display font-black text-base text-brand-greenLight">${Store.formatCurrency(totalAdminEarnings)}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // --- Admin Post & Manage Rides View ---
+  function renderAdminRidesView() {
+    const sortedRides = [...state.rides].sort((a, b) => (b.date + b.departureTime).localeCompare(a.date + a.departureTime));
+
+    return `
+      <div class="space-y-6">
+        ${getCityDatalistHtml()}
+
+        <!-- Post Ride Form -->
+        <div class="futuristic-card rounded-3xl p-5 sm:p-6">
+          <h1 class="font-display font-black text-2xl text-brand-blueDeep mb-1">Post a New Ride</h1>
+          <p class="text-xs text-slate-600 mb-5">Set date, departure time, source &amp; destination, vehicle capacity, name, and seat pricing.</p>
+
+          <form onsubmit="handleAdminCreateRide(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Available Date</label>
+              <input id="adm-ride-date" type="date" required value="${Store.getOffsetDate(1)}"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Departure Time</label>
+              <input id="adm-ride-time" type="time" required value="07:00"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Vehicle Name</label>
+              <input id="adm-ride-vehicle" type="text" required placeholder="e.g. Maruti Ertiga AC" list="vehicle-presets"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+              <datalist id="vehicle-presets">
+                <option value="Maruti Ertiga AC">
+                <option value="Toyota Innova Crysta">
+                <option value="Swift Dzire AC">
+                <option value="Tempo Traveller 12-Seater">
+              </datalist>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Source (Starting Point)</label>
+              <input id="adm-ride-src" list="dailycab-cities" type="text" required placeholder="e.g. Shrirampur"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Destination (Ending Point)</label>
+              <input id="adm-ride-dst" list="dailycab-cities" type="text" required placeholder="e.g. Pune (Shivajinagar)"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Seat Capacity</label>
+                <input id="adm-ride-cap" type="number" min="1" max="30" required value="6"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Price / Seat (₹)</label>
+                <input id="adm-ride-price" type="number" min="50" required value="550"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+              </div>
+            </div>
+
+            <div class="sm:col-span-2">
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Route Notes (Optional)</label>
+              <input id="adm-ride-notes" type="text" placeholder="e.g. Via Sangamner & Alephata Highway"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            </div>
+            <div class="flex items-end justify-between gap-3">
+              <label class="flex items-center gap-2 text-xs font-semibold text-slate-700 pb-2.5 cursor-pointer">
+                <input id="adm-ride-parcel" type="checkbox" checked class="accent-blue-600 w-4 h-4">
+                Accept Parcels
+              </label>
+              <button type="submit" class="px-5 py-2.5 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider">
+                <i class="fa-solid fa-plus mr-1 text-brand-greenLight"></i> Publish Ride
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Existing Rides List -->
+        <div class="space-y-3">
+          <h2 class="font-display font-bold text-lg text-brand-blueDeep">Posted Rides (${sortedRides.length})</h2>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            ${sortedRides.map(ride => {
+              const s = Store.getRideStats(state, ride.id);
+              const pct = Math.min(100, Math.round((s.totalRequestedSeats / ride.capacity) * 100));
+              return `
+                <div class="glass-panel-dark rounded-2xl p-4 space-y-3">
+                  <div class="flex items-start justify-between gap-2">
+                    <div>
+                      <div class="text-xs text-brand-blue font-semibold">
+                        ${escapeHtml(Store.formatDateLabel(ride.date))} • ${escapeHtml(Store.formatTime12h(ride.departureTime))}
+                      </div>
+                      <div class="font-display font-bold text-base text-brand-blueDeep">${escapeHtml(ride.source)} → ${escapeHtml(ride.destination)}</div>
+                      <div class="text-xs text-slate-600">${escapeHtml(ride.vehicleName)} • ${ride.capacity} Seats • ${Store.formatCurrency(ride.pricePerSeat)}/seat</div>
+                    </div>
+                    <button type="button" onclick="handleAdminDeleteRide('${ride.id}')" title="Delete Ride"
+                      class="w-8 h-8 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center text-xs">
+                      <i class="fa-solid fa-trash"></i>
+                    </button>
+                  </div>
+
+                  <div>
+                    <div class="flex justify-between text-xs mb-1">
+                      <span class="text-slate-600">Requested: <strong class="text-brand-blueDeep">${s.totalRequestedSeats}</strong> / ${ride.capacity} Capacity</span>
+                      ${s.overflowSeats > 0
+                        ? `<span class="text-lime-900 bg-emerald-100 px-2 py-0.5 rounded-full font-bold">+${s.overflowSeats} Overflow (Share w/ Vendor)</span>`
+                        : `<span class="text-brand-blue font-semibold">${s.remainingPrimarySeats} open</span>`}
+                    </div>
+                    <div class="h-2 rounded-full bg-blue-100 overflow-hidden">
+                      <div class="h-full ${s.overflowSeats > 0 ? 'bg-brand-greenDark' : 'bg-brand-blue'}" style="width: ${pct}%"></div>
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  window.handleAdminCreateRide = function (e) {
+    e.preventDefault();
+    const user = getCurrentUser();
+    const newRide = {
+      id: Store.generateId('ride'),
+      adminId: user.id,
+      date: document.getElementById('adm-ride-date').value,
+      departureTime: document.getElementById('adm-ride-time').value,
+      source: document.getElementById('adm-ride-src').value.trim(),
+      destination: document.getElementById('adm-ride-dst').value.trim(),
+      vehicleName: document.getElementById('adm-ride-vehicle').value.trim(),
+      capacity: Math.max(1, Number(document.getElementById('adm-ride-cap').value || 4)),
+      pricePerSeat: Math.max(50, Number(document.getElementById('adm-ride-price').value || 550)),
+      parcelEnabled: document.getElementById('adm-ride-parcel').checked,
+      notes: document.getElementById('adm-ride-notes').value.trim()
+    };
+    state.rides.unshift(newRide);
+    showToast(`Ride ${newRide.source} → ${newRide.destination} published!`, 'success');
+    saveAndRender();
+  };
+
+  window.handleAdminDeleteRide = function (rideId) {
+    state.rides = state.rides.filter(r => r.id !== rideId);
+    showToast('Ride removed.', 'info');
+    saveAndRender();
+  };
+
+  // --- Admin Booking Requests & Vendor Sharing View ---
+  function renderAdminRequestsView() {
+    const filters = [
+      { id: 'all', label: 'All Requests' },
+      { id: 'pending', label: 'Pending / Overflow' },
+      { id: 'approved', label: 'Approved' },
+      { id: 'shared_vendor', label: 'Shared w/ Vendor' },
+      { id: 'parcels', label: 'Parcels' }
+    ];
+
+    const showSeats = adminRequestFilter !== 'parcels';
+    const showParcels = adminRequestFilter === 'all' || adminRequestFilter === 'parcels' || adminRequestFilter === 'pending';
+
+    const filteredSeats = state.seatBookings.filter(b => {
+      if (adminRequestFilter === 'all') return true;
+      return b.status === adminRequestFilter;
+    });
+
+    const filteredParcels = state.parcelBookings.filter(p => {
+      if (adminRequestFilter === 'parcels' || adminRequestFilter === 'all') return true;
+      if (adminRequestFilter === 'pending') return p.status === 'pending';
+      return false;
+    });
+
+    return `
+      <div class="space-y-6">
+        <div>
+          <h1 class="font-display font-black text-2xl text-brand-blueDeep">Booking Requests &amp; Vendor Sharing</h1>
+          <p class="text-xs text-slate-600">Contact passengers to clarify details, approve/reject, or share overflow bookings with Vendors.</p>
+        </div>
+
+        <!-- Filter Pills -->
+        <div class="flex flex-wrap gap-2">
+          ${filters.map(f => `
+            <button type="button" onclick="adminRequestFilter='${f.id}'; renderApp();"
+              class="px-3.5 py-1.5 rounded-full text-xs font-bold transition ${
+                adminRequestFilter === f.id
+                  ? 'bg-brand-blue text-white shadow-sm'
+                  : 'bg-white text-slate-600 hover:text-brand-blue border border-blue-200'
+              }">
+              ${escapeHtml(f.label)}
+            </button>
+          `).join('')}
+        </div>
+
+        ${showSeats ? `
+          <div class="space-y-3">
+            <h2 class="font-display font-bold text-base text-brand-blueDeep">Seat Requests (${filteredSeats.length})</h2>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              ${filteredSeats.map(b => renderAdminSeatRequestCard(b)).join('')}
+            </div>
+          </div>
+        ` : ''}
+
+        ${showParcels ? `
+          <div class="space-y-3">
+            <h2 class="font-display font-bold text-base text-brand-blueDeep">Parcel Requests (${filteredParcels.length})</h2>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              ${filteredParcels.map(p => renderAdminParcelRequestCard(p)).join('')}
+            </div>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  function renderAdminSeatRequestCard(b) {
+    const ride = state.rides.find(r => r.id === b.rideId);
+    const stats = ride ? Store.getRideStats(state, ride.id) : null;
+    const isOverflow = stats && stats.overflowSeats > 0 && b.status === 'pending';
+    const vendor = b.vendorId ? state.users.find(u => u.id === b.vendorId) : null;
+    const waText = encodeURIComponent(`Hello ${b.passengerName}, regarding your DailyCab booking ${b.id} (${b.seats} seat(s) on ${ride ? ride.source + ' to ' + ride.destination : ''}). Could you please confirm your exact pickup point?`);
+
+    return `
+      <div class="glass-panel-dark rounded-2xl p-4 space-y-3 ${isOverflow ? 'border-2 border-emerald-400' : ''}">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="text-[11px] font-mono text-slate-600">${escapeHtml(b.id)}</span>
+              ${isOverflow ? `<span class="px-2 py-0.5 rounded-full bg-brand-green text-brand-blueDeep text-[10px] font-black uppercase">Overflow (+${stats.overflowSeats})</span>` : ''}
+            </div>
+            <div class="font-display font-bold text-base text-brand-blueDeep mt-0.5">${escapeHtml(b.passengerName)} • ${b.seats} Seat${b.seats > 1 ? 's' : ''}</div>
+            <div class="text-xs text-brand-blue font-semibold">${ride ? `${escapeHtml(ride.source)} → ${escapeHtml(ride.destination)} (${escapeHtml(Store.formatDateLabel(ride.date))})` : 'Ride Removed'}</div>
+            <div class="text-xs text-slate-600 mt-0.5">Pickup: ${escapeHtml(b.pickupPoint)} → ${escapeHtml(b.dropPoint)} • ${Store.formatCurrency(b.totalAmount)} (${escapeHtml(b.paymentStatus)})</div>
+          </div>
+          <span class="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase bg-blue-50 text-brand-blueDeep border border-blue-200">${escapeHtml(b.status.replace('_', ' '))}</span>
+        </div>
+
+        <!-- Contact Passenger -->
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <a href="tel:${escapeHtml(b.passengerPhone)}" class="px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-brand-blue font-bold hover:bg-blue-100">
+            <i class="fa-solid fa-phone mr-1"></i>Call ${escapeHtml(b.passengerPhone)}
+          </a>
+          <a href="https://wa.me/91${escapeHtml(b.passengerPhone.replace(/\D/g, '').slice(-10))}?text=${waText}" target="_blank"
+            class="px-3 py-1.5 rounded-lg bg-brand-greenLight border border-lime-300 text-lime-900 font-bold hover:bg-emerald-100">
+            <i class="fa-brands fa-whatsapp mr-1"></i>Clarify on WhatsApp
+          </a>
+        </div>
+
+        ${vendor ? `
+          <div class="p-2.5 rounded-xl bg-blue-100/80 border border-blue-300 text-xs text-brand-blueDeep">
+            Shared with Vendor: <strong>${escapeHtml(vendor.name)}</strong> (${escapeHtml(vendor.vehicleName || '')}) • Status: <strong class="uppercase">${escapeHtml(b.vendorStatus || 'assigned')}</strong> • Settlement: <strong>${Store.formatCurrency(b.vendorSettlementToAdmin)}</strong>
+          </div>
+        ` : ''}
+
+        <!-- Admin Decision Actions -->
+        <div class="flex flex-wrap gap-2 pt-2 border-t border-blue-200">
+          ${b.status !== 'approved' && b.status !== 'completed' ? `
+            <button type="button" onclick="adminUpdateSeatStatus('${b.id}', 'approved')"
+              class="px-3 py-1.5 rounded-xl bg-brand-blue hover:bg-brand-blueDark text-white text-xs font-bold">
+              <i class="fa-solid fa-check mr-1 text-brand-greenLight"></i>Approve
+            </button>
+          ` : ''}
+          <button type="button" onclick="openShareToVendorModal('${b.id}')"
+            class="px-3 py-1.5 rounded-xl btn-cab-green text-xs font-black">
+            <i class="fa-solid fa-share-nodes mr-1"></i>${vendor ? 'Reassign Vendor' : 'Share to Vendor'}
+          </button>
+          ${b.status !== 'rejected' ? `
+            <button type="button" onclick="adminUpdateSeatStatus('${b.id}', 'rejected')"
+              class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold">
+              <i class="fa-solid fa-xmark mr-1"></i>Reject
+            </button>
+          ` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  window.adminUpdateSeatStatus = function (bookingId, newStatus) {
+    const bk = state.seatBookings.find(b => b.id === bookingId);
+    if (!bk) return;
+    bk.status = newStatus;
+    if (newStatus === 'approved') {
+      bk.vendorId = null;
+      bk.vendorStatus = null;
+      bk.adminNote = 'Approved by Admin after passenger clarification.';
+    } else if (newStatus === 'rejected') {
+      bk.adminNote = 'Rejected by Admin.';
+    }
+    showToast(`Booking ${bookingId} marked as ${newStatus}.`, 'success');
+    saveAndRender();
+  };
+
+  // --- Admin Share Booking with Vendor Modal ---
+  window.openShareToVendorModal = function (bookingId) {
+    const bk = state.seatBookings.find(b => b.id === bookingId);
+    if (!bk) return;
+    const ride = state.rides.find(r => r.id === bk.rideId);
+    const vendors = state.users.filter(u => u.role === 'vendor');
+    const modalRoot = document.getElementById('modal-root');
+    const modalCard = document.getElementById('modal-card');
+    modalRoot.classList.remove('hidden');
+    modalRoot.classList.add('flex');
+
+    modalCard.innerHTML = `
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-lime-800">Vendor Dispatch &amp; Overflow Transfer</span>
+          <h3 class="font-display font-bold text-xl text-brand-blueDeep">Share Booking ${escapeHtml(bk.id)} (${bk.seats} Seats)</h3>
+          <p class="text-xs text-slate-600">${ride ? `${escapeHtml(ride.source)} → ${escapeHtml(ride.destination)} on ${escapeHtml(Store.formatDateLabel(ride.date))}` : ''}</p>
+        </div>
+        <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-blue-50 hover:bg-blue-100 text-brand-blueDeep flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <form onsubmit="confirmShareToVendor(event, '${bk.id}')" class="space-y-4">
+        <div class="space-y-2">
+          <label class="block text-xs font-semibold text-slate-700">1. Contact &amp; Confirm Vendor Availability</label>
+          ${vendors.map((v, idx) => {
+            const isAvail = ride && Array.isArray(v.availableDates) ? v.availableDates.includes(ride.date) : true;
+            return `
+              <div class="p-3 rounded-xl bg-slate-50 border border-blue-200 flex items-center justify-between gap-2">
+                <label class="flex items-start gap-2.5 cursor-pointer flex-1">
+                  <input type="radio" name="share-vendor-id" value="${v.id}" ${idx === 0 ? 'checked' : ''} class="mt-1 accent-blue-600">
+                  <div>
+                    <div class="text-xs font-bold text-brand-blueDeep">${escapeHtml(v.name)}</div>
+                    <div class="text-[11px] text-slate-600">${escapeHtml(v.vehicleName || 'Cab')} • ${escapeHtml(v.vehicleNumber || '')}</div>
+                    <span class="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${isAvail ? 'bg-blue-100 text-brand-blue' : 'bg-slate-200 text-slate-600'}">
+                      ${isAvail ? 'Available on Ride Date' : 'Check Availability'}
+                    </span>
+                  </div>
+                </label>
+                <a href="tel:${escapeHtml(v.phone)}" class="px-2.5 py-1.5 rounded-lg bg-brand-greenLight text-lime-900 border border-emerald-300 text-xs font-bold hover:bg-emerald-200 shrink-0">
+                  <i class="fa-solid fa-phone mr-1"></i>Call
+                </a>
+              </div>
+            `;
+          }).join('')}
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">2. Admin Settlement Fee per Seat (₹ paid by Vendor to Admin)</label>
+          <input id="share-seat-fee" type="number" min="0" value="120" required
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+          <p class="text-[11px] text-slate-600 mt-1">Passenger fare: ${Store.formatCurrency(bk.totalAmount)} total. Vendor keeps fare minus Admin settlement.</p>
+        </div>
+
+        <button type="submit" class="w-full py-3 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider">
+          Confirm Availability &amp; Pass Booking to Vendor
+        </button>
+      </form>
+    `;
+  };
+
+  window.confirmShareToVendor = function (e, bookingId) {
+    e.preventDefault();
+    const vendorId = document.querySelector('input[name="share-vendor-id"]:checked')?.value;
+    const feePerSeat = Number(document.getElementById('share-seat-fee').value || 0);
+    const bk = state.seatBookings.find(b => b.id === bookingId);
+    const vendor = state.users.find(u => u.id === vendorId);
+    if (!bk || !vendor) return;
+
+    bk.status = 'shared_vendor';
+    bk.vendorId = vendor.id;
+    bk.vendorStatus = 'accepted';
+    bk.vendorSettlementToAdmin = feePerSeat * Number(bk.seats || 1);
+    bk.adminNote = `Confirmed availability & shared with ${vendor.name}.`;
+
+    closeModal();
+    showToast(`Booking ${bk.id} (${bk.seats} seats) shared with ${vendor.name}!`, 'success');
+    saveAndRender();
+  };
+
+  function renderAdminParcelRequestCard(p) {
+    return `
+      <div class="glass-panel-dark rounded-2xl p-4 space-y-3">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <span class="text-[11px] font-mono text-slate-600">${escapeHtml(p.id)}</span>
+            <div class="font-display font-bold text-base text-brand-blueDeep">${escapeHtml(p.parcelType)} (${escapeHtml(p.parcelCategory)})</div>
+            <div class="text-xs text-lime-900 font-semibold">${escapeHtml(p.source)} → ${escapeHtml(p.destination)} • ${escapeHtml(p.weightLabel)}</div>
+            <div class="text-xs text-slate-600 mt-0.5">Sender: ${escapeHtml(p.senderName)} (${escapeHtml(p.senderPhone)}) → Receiver: ${escapeHtml(p.receiverName)} (${escapeHtml(p.receiverPhone)})</div>
+          </div>
+          <span class="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase bg-brand-greenLight text-lime-900 border border-emerald-300">${escapeHtml(p.status.replace('_', ' '))}</span>
+        </div>
+
+        <div class="text-xs text-slate-600">
+          Probable Range: <strong class="text-lime-900">${Store.formatCurrency(p.probableMin)} – ${Store.formatCurrency(p.probableMax)}</strong> • Final: <strong class="text-brand-blue">${Store.formatCurrency(p.finalAmount)}</strong>
+        </div>
+
+        <div class="flex flex-wrap gap-2 pt-2 border-t border-blue-200">
+          <a href="tel:${escapeHtml(p.senderPhone)}" class="px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-brand-blue text-xs font-bold">
+            <i class="fa-solid fa-phone mr-1"></i>Call Sender
+          </a>
+          ${p.status === 'pending' ? `
+            <button type="button" onclick="adminUpdateParcelStatus('${p.id}', 'approved')" class="px-3 py-1.5 rounded-lg bg-brand-blue text-white text-xs font-bold">Approve</button>
+            <button type="button" onclick="adminUpdateParcelStatus('${p.id}', 'rejected')" class="px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold">Reject</button>
+          ` : ''}
+          ${p.status === 'approved' ? `
+            <button type="button" onclick="adminUpdateParcelStatus('${p.id}', 'in_transit')" class="px-3 py-1.5 rounded-lg btn-cab-green text-xs font-black">Mark In-Transit</button>
+          ` : ''}
+          ${p.status === 'in_transit' ? `
+            <button type="button" onclick="adminUpdateParcelStatus('${p.id}', 'delivered')" class="px-3 py-1.5 rounded-lg bg-brand-blue text-white text-xs font-bold">Mark Delivered</button>
+          ` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  window.adminUpdateParcelStatus = function (parcelId, status) {
+    const pcl = state.parcelBookings.find(p => p.id === parcelId);
+    if (!pcl) return;
+    pcl.status = status;
+    showToast(`Parcel ${parcelId} updated to ${status.replace('_', ' ')}.`, 'success');
+    saveAndRender();
+  };
+
+  // --- Admin Backend Rules & Parcel Pricing Configurator ---
+  function renderAdminRulesView() {
+    return `
+      <div class="space-y-6">
+        <div>
+          <h1 class="font-display font-black text-2xl text-brand-blueDeep">Backend Rules &amp; Parcel Rate Matrix</h1>
+          <p class="text-xs text-slate-600">Changes saved here update the live rules and probable parcel rates shown to passengers during booking confirmation.</p>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="glass-panel-dark rounded-3xl p-5 space-y-3">
+            <h2 class="font-display font-bold text-base text-brand-blue">Passenger Seat Booking Rules (1 per line)</h2>
+            <textarea id="cfg-booking-rules" rows="7"
+              class="w-full p-3.5 rounded-xl bg-slate-50 border border-blue-200 text-xs text-slate-900 leading-relaxed">${escapeHtml(state.backendConfig.bookingRules.join('\n'))}</textarea>
+          </div>
+
+          <div class="glass-panel-dark rounded-3xl p-5 space-y-3">
+            <h2 class="font-display font-bold text-base text-lime-900">Passenger Parcel Rules (1 per line)</h2>
+            <textarea id="cfg-parcel-rules" rows="7"
+              class="w-full p-3.5 rounded-xl bg-slate-50 border border-emerald-300 text-xs text-slate-900 leading-relaxed">${escapeHtml(state.backendConfig.parcelRules.join('\n'))}</textarea>
+          </div>
+        </div>
+
+        <div class="glass-panel-dark rounded-3xl p-5 space-y-4">
+          <h2 class="font-display font-bold text-base text-brand-blueDeep">Parcel Weight Probable Rate Ranges (₹)</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            ${state.backendConfig.parcelWeights.map(w => `
+              <div class="p-3.5 rounded-xl bg-blue-50/50 border border-blue-200 space-y-2">
+                <div class="text-xs font-bold text-brand-blueDeep">${escapeHtml(w.label)}</div>
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label class="text-[10px] text-slate-600">Min ₹</label>
+                    <input type="number" id="w-min-${w.id}" value="${w.minPrice}" class="w-full px-3 py-1.5 rounded-lg bg-white border border-blue-200 text-xs text-slate-900">
+                  </div>
+                  <div>
+                    <label class="text-[10px] text-slate-600">Max ₹</label>
+                    <input type="number" id="w-max-${w.id}" value="${w.maxPrice}" class="w-full px-3 py-1.5 rounded-lg bg-white border border-blue-200 text-xs text-slate-900">
+                  </div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+
+          <button type="button" onclick="saveBackendRules()" class="px-6 py-3 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider">
+            <i class="fa-solid fa-cloud-arrow-up mr-1.5 text-brand-greenLight"></i> Save &amp; Publish Rules to App
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  window.saveBackendRules = function () {
+    const bkLines = document.getElementById('cfg-booking-rules').value.split('\n').map(s => s.trim()).filter(Boolean);
+    const pclLines = document.getElementById('cfg-parcel-rules').value.split('\n').map(s => s.trim()).filter(Boolean);
+    state.backendConfig.bookingRules = bkLines;
+    state.backendConfig.parcelRules = pclLines;
+
+    state.backendConfig.parcelWeights.forEach(w => {
+      const minVal = Number(document.getElementById(`w-min-${w.id}`)?.value || w.minPrice);
+      const maxVal = Number(document.getElementById(`w-max-${w.id}`)?.value || w.maxPrice);
+      w.minPrice = minVal;
+      w.maxPrice = Math.max(minVal, maxVal);
+    });
+
+    showToast('Live backend rules & parcel rates updated!', 'success');
+    saveAndRender();
+  };
+
+  // =========================================================
+  // 5. VENDOR VIEWS & FLOWS
+  // =========================================================
+  function renderVendorSharedView(user) {
+    const sharedBookings = state.seatBookings.filter(b => b.vendorId === user.id);
+
+    return `
+      <div class="space-y-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h1 class="font-display font-black text-2xl text-brand-blueDeep">Admin-Shared Rides &amp; Pickups</h1>
+            <p class="text-xs text-slate-600">View seats shared with you by DailyCab Admin and update pickup/drop status.</p>
+          </div>
+          <span class="self-start px-3 py-1.5 rounded-xl bg-emerald-100 border border-emerald-300 text-lime-900 text-xs font-bold">
+            <i class="fa-solid fa-car mr-1.5"></i>${escapeHtml(user.vehicleName || 'Partner Vehicle')} (${escapeHtml(user.vehicleNumber || '')})
+          </span>
+        </div>
+
+        ${sharedBookings.length === 0 ? `
+          <div class="p-8 rounded-3xl bg-white border border-blue-200 text-center text-sm text-slate-600">
+            No bookings shared with you yet. When Admin passes extra bookings to you, they will appear right here.
+          </div>
+        ` : `
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            ${sharedBookings.map(b => {
+              const ride = state.rides.find(r => r.id === b.rideId);
+              const netVendorEarn = Math.max(0, Number(b.totalAmount || 0) - Number(b.vendorSettlementToAdmin || 0));
+              return `
+                <div class="glass-panel-dark rounded-2xl p-4 space-y-3">
+                  <div class="flex items-start justify-between gap-2">
+                    <div>
+                      <span class="text-[11px] font-mono text-slate-600">${escapeHtml(b.id)}</span>
+                      <div class="font-display font-bold text-base text-brand-blueDeep">${escapeHtml(b.passengerName)} • ${b.seats} Seat${b.seats > 1 ? 's' : ''}</div>
+                      <div class="text-xs text-brand-blue font-semibold">${ride ? `${escapeHtml(ride.source)} → ${escapeHtml(ride.destination)} • ${escapeHtml(Store.formatDateLabel(ride.date))} (${escapeHtml(Store.formatTime12h(b.preferredTime))})` : ''}</div>
+                    </div>
+                    <span class="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase bg-brand-greenLight text-lime-900 border border-emerald-300">
+                      ${escapeHtml((b.vendorStatus || 'accepted').replace('_', ' '))}
+                    </span>
+                  </div>
+
+                  <div class="text-xs text-slate-600 space-y-1">
+                    <div>Pickup: <strong class="text-slate-900">${escapeHtml(b.pickupPoint)}</strong> → Drop: <strong class="text-slate-900">${escapeHtml(b.dropPoint)}</strong></div>
+                    <div>Trip Fare: <strong class="text-slate-900">${Store.formatCurrency(b.totalAmount)}</strong> • Paid to Admin: <strong class="text-lime-900">${Store.formatCurrency(b.vendorSettlementToAdmin)}</strong> • Your Net: <strong class="text-brand-blue">${Store.formatCurrency(netVendorEarn)}</strong></div>
+                  </div>
+
+                  <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-blue-200">
+                    <a href="tel:${escapeHtml(b.passengerPhone)}" class="px-3 py-1.5 rounded-lg bg-blue-50 text-brand-blue border border-blue-200 text-xs font-bold">
+                      <i class="fa-solid fa-phone mr-1"></i>Call Passenger
+                    </a>
+                    ${b.vendorStatus === 'accepted' ? `
+                      <button type="button" onclick="vendorUpdateTripStatus('${b.id}', 'picked_up')" class="px-3 py-1.5 rounded-lg btn-cab-green text-xs font-black">
+                        Mark Picked Up
+                      </button>
+                    ` : ''}
+                    ${b.vendorStatus === 'picked_up' ? `
+                      <button type="button" onclick="vendorUpdateTripStatus('${b.id}', 'dropped')" class="px-3 py-1.5 rounded-lg bg-brand-blue text-white text-xs font-bold">
+                        Mark Dropped &amp; Complete
+                      </button>
+                    ` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `}
+      </div>
+    `;
+  }
+
+  window.vendorUpdateTripStatus = function (bookingId, vStatus) {
+    const bk = state.seatBookings.find(b => b.id === bookingId);
+    if (!bk) return;
+    bk.vendorStatus = vStatus;
+    if (vStatus === 'dropped') {
+      bk.status = 'completed';
+    }
+    showToast(`Trip ${bookingId} updated to ${vStatus.replace('_', ' ')}.`, 'success');
+    saveAndRender();
+  };
+
+  function renderVendorAnalyticsView(user) {
+    const sharedBookings = state.seatBookings.filter(b => b.vendorId === user.id && b.status !== 'rejected');
+    const seatsTransported = sharedBookings.reduce((s, b) => s + Number(b.seats || 0), 0);
+    const grossFare = sharedBookings.reduce((s, b) => s + Number(b.totalAmount || 0), 0);
+    const paidToAdmin = sharedBookings.reduce((s, b) => s + Number(b.vendorSettlementToAdmin || 0), 0);
+    const netEarned = Math.max(0, grossFare - paidToAdmin);
+
+    return `
+      <div class="space-y-6">
+        <div>
+          <h1 class="font-display font-black text-2xl text-brand-blueDeep">Vendor Earnings &amp; Admin Settlement</h1>
+          <p class="text-xs text-slate-600">Summary of seats transported for DailyCab Admin, settlement paid, and your net earnings.</p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="futuristic-card rounded-2xl p-5">
+            <div class="text-xs text-slate-600 mb-1">Seats Transported for Admin</div>
+            <div class="font-display font-black text-3xl text-brand-blueDeep">${seatsTransported}</div>
+            <div class="text-[11px] text-slate-600 mt-1">Across ${sharedBookings.length} shared booking(s)</div>
+          </div>
+          <div class="futuristic-card rounded-2xl p-5 bg-brand-greenLight/70 border-lime-300">
+            <div class="text-xs text-lime-900 mb-1">Cost Paid to Admin</div>
+            <div class="font-display font-black text-3xl text-lime-900">${Store.formatCurrency(paidToAdmin)}</div>
+            <div class="text-[11px] text-lime-800 mt-1">Dispatch &amp; platform settlement</div>
+          </div>
+          <div class="rounded-2xl p-5 bg-brand-blue text-white shadow-lg border-b-4 border-brand-green">
+            <div class="text-xs text-sky-50 mb-1">Net Vendor Earnings</div>
+            <div class="font-display font-black text-3xl text-brand-greenLight">${Store.formatCurrency(netEarned)}</div>
+            <div class="text-[11px] text-sky-50 mt-1">Gross ${Store.formatCurrency(grossFare)} − Settlement</div>
+          </div>
+        </div>
+
+        <div class="glass-panel-dark rounded-3xl p-5 overflow-x-auto">
+          <h2 class="font-display font-bold text-base text-brand-blueDeep mb-3">Settlement Ledger</h2>
+          <table class="w-full text-left text-xs">
+            <thead class="text-slate-600 border-b border-blue-200">
+              <tr>
+                <th class="py-2 pr-3">Booking</th>
+                <th class="py-2 pr-3">Passenger</th>
+                <th class="py-2 pr-3">Seats</th>
+                <th class="py-2 pr-3">Gross Fare</th>
+                <th class="py-2 pr-3">Paid to Admin</th>
+                <th class="py-2">Your Net</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-blue-50 text-slate-700">
+              ${sharedBookings.map(b => `
+                <tr>
+                  <td class="py-2.5 pr-3 font-mono">${escapeHtml(b.id)}</td>
+                  <td class="py-2.5 pr-3 font-semibold text-brand-blueDeep">${escapeHtml(b.passengerName)}</td>
+                  <td class="py-2.5 pr-3">${b.seats}</td>
+                  <td class="py-2.5 pr-3">${Store.formatCurrency(b.totalAmount)}</td>
+                  <td class="py-2.5 pr-3 text-lime-900 font-semibold">${Store.formatCurrency(b.vendorSettlementToAdmin)}</td>
+                  <td class="py-2.5 font-bold text-brand-blue">${Store.formatCurrency(b.totalAmount - b.vendorSettlementToAdmin)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  // =========================================================
+  // 6. HELPER VIEW (Boarding & Parcel Handoff Desk)
+  // =========================================================
+  function renderHelperManifestView(user) {
+    const activeSeats = state.seatBookings.filter(b => b.status === 'approved' || b.status === 'shared_vendor');
+    const activeParcels = state.parcelBookings.filter(p => p.status === 'approved' || p.status === 'in_transit');
+
+    return `
+      <div class="space-y-6">
+        <div>
+          <h1 class="font-display font-black text-2xl text-brand-blueDeep">Dispatch Helper Manifest</h1>
+          <p class="text-xs text-slate-600">Hub: ${escapeHtml(user.assignedHub || user.city)} • Verify passenger boarding and parcel handoffs.</p>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="glass-panel-dark rounded-2xl p-4 space-y-3">
+            <h2 class="font-display font-bold text-base text-brand-blue">Passengers to Board (${activeSeats.length})</h2>
+            ${activeSeats.map(b => `
+              <div class="p-3 rounded-xl bg-blue-50/50 border border-blue-200 flex items-center justify-between gap-2 text-xs">
+                <div>
+                  <div class="font-bold text-brand-blueDeep">${escapeHtml(b.passengerName)} (${b.seats} Seats)</div>
+                  <div class="text-slate-600">${escapeHtml(b.pickupPoint)} • ${escapeHtml(Store.formatTime12h(b.preferredTime))}</div>
+                </div>
+                <button type="button" onclick="helperMarkBoarded('${b.id}')" class="px-3 py-1.5 rounded-lg bg-brand-blue text-white font-bold">
+                  Mark Boarded
+                </button>
+              </div>
+            `).join('') || '<p class="text-xs text-slate-600">All passengers boarded.</p>'}
+          </div>
+
+          <div class="glass-panel-dark rounded-2xl p-4 space-y-3">
+            <h2 class="font-display font-bold text-base text-lime-900">Parcels to Handle (${activeParcels.length})</h2>
+            ${activeParcels.map(p => `
+              <div class="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200 flex items-center justify-between gap-2 text-xs">
+                <div>
+                  <div class="font-bold text-brand-blueDeep">${escapeHtml(p.id)} • ${escapeHtml(p.parcelType)}</div>
+                  <div class="text-slate-600">${escapeHtml(p.source)} → ${escapeHtml(p.destination)}</div>
+                </div>
+                <button type="button" onclick="adminUpdateParcelStatus('${p.id}', '${p.status === 'approved' ? 'in_transit' : 'delivered'}')"
+                  class="px-3 py-1.5 rounded-lg btn-cab-green font-black">
+                  ${p.status === 'approved' ? 'Mark Loaded' : 'Mark Handed Over'}
+                </button>
+              </div>
+            `).join('') || '<p class="text-xs text-slate-600">No pending parcels.</p>'}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  window.helperMarkBoarded = function (bookingId) {
+    const bk = state.seatBookings.find(b => b.id === bookingId);
+    if (!bk) return;
+    bk.status = 'completed';
+    bk.adminNote = 'Boarded and verified by hub helper.';
+    showToast(`Passenger ${bk.passengerName} marked boarded!`, 'success');
+    saveAndRender();
+  };
+
+  // =========================================================
+  // 7. SHARED SETTINGS, EDIT PROFILE, DELETE PROFILE, POLICIES, VERSION
+  // =========================================================
+  function renderSettingsView(user) {
+    return `
+      <div class="space-y-6 max-w-3xl">
+        <div>
+          <h1 class="font-display font-black text-2xl text-brand-blueDeep">Account &amp; App Settings</h1>
+          <p class="text-xs text-slate-600">Manage your profile, review legal policies, or check app version details.</p>
+        </div>
+
+        <!-- Edit Profile -->
+        <form onsubmit="handleSaveProfile(event)" class="futuristic-card rounded-3xl p-5 sm:p-6 space-y-4">
+          <h2 class="font-display font-bold text-lg text-brand-blueDeep flex items-center gap-2">
+            <i class="fa-solid fa-user-pen text-brand-blue"></i> Edit Profile
+          </h2>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
+              <input id="prof-name" type="text" required value="${escapeHtml(user.name)}"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Mobile Number</label>
+              <input id="prof-phone" type="tel" required value="${escapeHtml(user.phone)}"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Email Address</label>
+              <input id="prof-email" type="email" required value="${escapeHtml(user.email)}"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">City</label>
+              <input id="prof-city" type="text" required value="${escapeHtml(user.city || '')}"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            </div>
+            ${user.role === 'vendor' ? `
+              <div>
+                <label class="block text-xs font-semibold text-lime-900 mb-1">Vehicle Name</label>
+                <input id="prof-vname" type="text" value="${escapeHtml(user.vehicleName || '')}"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-brand-greenLight border border-lime-300 text-sm text-slate-900">
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-lime-900 mb-1">Vehicle Number</label>
+                <input id="prof-vnum" type="text" value="${escapeHtml(user.vehicleNumber || '')}"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-brand-greenLight border border-lime-300 text-sm text-slate-900">
+              </div>
+            ` : ''}
+          </div>
+          <button type="submit" class="px-5 py-2.5 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider">
+            Save Profile Changes
+          </button>
+        </form>
+
+        <!-- Policies & App Version -->
+        <div class="glass-panel-dark rounded-3xl p-5 sm:p-6 space-y-4">
+          <h2 class="font-display font-bold text-lg text-brand-blueDeep flex items-center gap-2">
+            <i class="fa-solid fa-file-shield text-brand-blue"></i> Policies &amp; Application Info
+          </h2>
+          <div class="divide-y divide-blue-100 text-sm">
+            <button type="button" onclick="openPolicyModal('privacy')" class="w-full py-3 flex items-center justify-between text-left hover:text-brand-blue transition">
+              <span><i class="fa-solid fa-shield-halved w-5 text-brand-blue"></i> Privacy Policy <span class="text-xs text-slate-600 ml-1">(/policy/privacy)</span></span>
+              <i class="fa-solid fa-chevron-right text-xs text-slate-600"></i>
+            </button>
+            <button type="button" onclick="openPolicyModal('about')" class="w-full py-3 flex items-center justify-between text-left hover:text-brand-blue transition">
+              <span><i class="fa-solid fa-circle-info w-5 text-brand-blue"></i> About Us <span class="text-xs text-slate-600 ml-1">(/policy/about)</span></span>
+              <i class="fa-solid fa-chevron-right text-xs text-slate-600"></i>
+            </button>
+            <button type="button" onclick="openPolicyModal('terms')" class="w-full py-3 flex items-center justify-between text-left hover:text-brand-blue transition">
+              <span><i class="fa-solid fa-file-contract w-5 text-emerald-600"></i> Terms of Service <span class="text-xs text-slate-600 ml-1">(/policy/terms)</span></span>
+              <i class="fa-solid fa-chevron-right text-xs text-slate-600"></i>
+            </button>
+            <div class="py-3 flex items-center justify-between text-xs text-slate-600">
+              <span><i class="fa-solid fa-code-branch w-5 text-brand-blue"></i> App Version &amp; Build</span>
+              <span class="font-mono font-bold text-brand-blue">v${Store.APP_META.version} (Build ${Store.APP_META.buildNumber})</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Delete Profile (Danger Zone) -->
+        <div class="rounded-3xl p-5 bg-rose-50 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h3 class="font-display font-bold text-base text-rose-800">Delete Profile</h3>
+            <p class="text-xs text-rose-700/80">Permanently remove your DailyCab account and profile data from this device.</p>
+          </div>
+          <button type="button" onclick="openDeleteProfileModal()"
+            class="shrink-0 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs uppercase tracking-wider transition">
+            <i class="fa-solid fa-user-xmark mr-1.5"></i>Delete Profile
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  window.handleSaveProfile = function (e) {
+    e.preventDefault();
+    const user = getCurrentUser();
+    if (!user) return;
+    user.name = document.getElementById('prof-name').value.trim();
+    user.phone = document.getElementById('prof-phone').value.trim();
+    user.email = document.getElementById('prof-email').value.trim();
+    user.city = document.getElementById('prof-city').value.trim();
+    if (user.role === 'vendor') {
+      user.vehicleName = document.getElementById('prof-vname')?.value.trim() || user.vehicleName;
+      user.vehicleNumber = document.getElementById('prof-vnum')?.value.trim() || user.vehicleNumber;
+    }
+    showToast('Profile updated successfully!', 'success');
+    saveAndRender();
+  };
+
+  window.openDeleteProfileModal = function () {
+    const modalRoot = document.getElementById('modal-root');
+    const modalCard = document.getElementById('modal-card');
+    modalRoot.classList.remove('hidden');
+    modalRoot.classList.add('flex');
+
+    modalCard.innerHTML = `
+      <div class="space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="font-display font-bold text-xl text-rose-700">Confirm Profile Deletion</h3>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-blue-50 text-brand-blueDeep flex items-center justify-center">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+        <p class="text-xs text-slate-600 leading-relaxed">
+          Are you sure you want to permanently delete your profile? You will be signed out immediately and your account credentials will be removed.
+        </p>
+        <div class="flex items-center gap-3">
+          <button type="button" onclick="closeModal()" class="flex-1 py-2.5 rounded-xl bg-blue-50 text-xs font-bold text-brand-blue">Cancel</button>
+          <button type="button" onclick="confirmDeleteProfile()" class="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-xs font-bold text-white">Yes, Delete My Profile</button>
+        </div>
+      </div>
+    `;
+  };
+
+  window.confirmDeleteProfile = function () {
+    const user = getCurrentUser();
+    if (!user) return;
+    state.users = state.users.filter(u => u.id !== user.id);
+    state.currentUserId = null;
+    closeModal();
+    Store.saveState(state);
+    showToast('Your profile has been deleted.', 'info');
+    renderApp();
+  };
+
+  window.openPolicyModal = function (policyKey) {
+    const policies = {
+      privacy: {
+        title: 'Privacy Policy',
+        url: 'https://dailycab.co.in/privacy-policy',
+        body: [
+          'DailyCab collects your name, mobile number, email, and pickup/drop locations solely to coordinate cab rides, parcel transit, and partner vendor dispatch.',
+          'Your contact details are shared only with the assigned DailyCab dispatch admin, helper, or verified partner vendor fulfilling your trip.',
+          'You may edit or permanently delete your profile anytime from Settings > Delete Profile.'
+        ]
+      },
+      about: {
+        title: 'About DailyCab',
+        url: 'https://dailycab.co.in/about',
+        body: [
+          'DailyCab connects daily commuters, families, and parcel senders across Shrirampur, Sangamner, Rahuri, Ahilyanagar, and Pune.',
+          'Our unified platform seamlessly connects passengers, dispatch admins, hub helpers, and trusted fleet vendors to ensure zero unserved rides even during peak demand.',
+          `Support Helpline: ${Store.APP_META.supportPhone} • Email: ${Store.APP_META.supportEmail}`
+        ]
+      },
+      terms: {
+        title: 'Terms of Service',
+        url: 'https://dailycab.co.in/terms',
+        body: [
+          'Seat bookings and parcel requests are subject to admin verification and scheduled vehicle availability.',
+          'During high-demand slots, confirmed overflow bookings may be served by verified DailyCab partner vendors at the agreed fare.',
+          'Parcel bookings must comply with prohibited-item guidelines displayed on the parcel confirmation screen.'
+        ]
+      }
+    };
+
+    const p = policies[policyKey] || policies.about;
+    const modalRoot = document.getElementById('modal-root');
+    const modalCard = document.getElementById('modal-card');
+    modalRoot.classList.remove('hidden');
+    modalRoot.classList.add('flex');
+
+    modalCard.innerHTML = `
+      <div class="space-y-4">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <span class="text-[11px] font-mono text-brand-blue">${escapeHtml(p.url)}</span>
+            <h3 class="font-display font-bold text-xl text-brand-blueDeep">${escapeHtml(p.title)}</h3>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-blue-50 text-brand-blueDeep flex items-center justify-center">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+        <div class="space-y-2.5 text-xs text-slate-600 leading-relaxed">
+          ${p.body.map(line => `<p>${escapeHtml(line)}</p>`).join('')}
+        </div>
+        <div class="pt-2 border-t border-blue-200 flex items-center justify-between text-[11px] text-slate-600">
+          <span>DailyCab v${Store.APP_META.version}</span>
+          <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl btn-bio-electric text-white font-bold">Close</button>
+        </div>
+      </div>
+    `;
+  };
+
+  window.closeModal = function () {
+    const modalRoot = document.getElementById('modal-root');
+    modalRoot.classList.add('hidden');
+    modalRoot.classList.remove('flex');
+  };
+
+  window.renderApp = renderApp;
+  window.renderSeatBookingModal = renderSeatBookingModal;
+  window.renderParcelBookingModal = renderParcelBookingModal;
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const yearEl = document.getElementById('auth-year');
+    if (yearEl) yearEl.textContent = new Date().getFullYear();
+
+    const modalRoot = document.getElementById('modal-root');
+    if (modalRoot) {
+      modalRoot.addEventListener('click', (ev) => {
+        if (ev.target === modalRoot) closeModal();
+      });
+    }
+
+    renderApp();
+  });
+})(window, document);
