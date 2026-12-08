@@ -6,7 +6,7 @@
 (function (window) {
   'use strict';
 
-  const STORAGE_KEY = 'dailycab_portal_state_v2';
+  const STORAGE_KEY = 'dailycab_portal_state_v3';
 
   const APP_META = {
     name: 'DailyCab',
@@ -41,6 +41,16 @@
     return {
       currentUserId: null,
       users: [
+        {
+          id: 'usr_superadmin_1',
+          role: 'superadmin',
+          name: 'DailyCab Super Admin',
+          phone: '9529657000',
+          email: 'superadmin@dailycab.co.in',
+          password: 'superadmin123',
+          city: 'Shrirampur',
+          createdAt: prevDay2
+        },
         {
           id: 'usr_admin_1',
           role: 'admin',

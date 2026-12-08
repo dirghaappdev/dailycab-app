@@ -16,16 +16,12 @@ export default function AuthPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  // Inclusive registration fields
-  const [regRole, setRegRole] = useState<'passenger' | 'vendor' | 'helper'>('passenger');
+  // Passenger-only public registration fields
   const [regName, setRegName] = useState('');
   const [regPhone, setRegPhone] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regCity, setRegCity] = useState('');
   const [regPassword, setRegPassword] = useState('');
-  const [regVehicleName, setRegVehicleName] = useState('');
-  const [regVehicleNumber, setRegVehicleNumber] = useState('');
-  const [regHub, setRegHub] = useState('');
 
   useEffect(() => {
     if (!loading && user) {
@@ -33,10 +29,10 @@ export default function AuthPage() {
     }
   }, [loading, user, router]);
 
-  const fillDemo = (demoId: string) => {
+  const fillDemo = (demoId: string, demoPass = 'password123') => {
     setMode('login');
     setIdentifier(demoId);
-    setPassword('password123');
+    setPassword(demoPass);
     setError('');
   };
 
@@ -61,15 +57,11 @@ export default function AuthPage() {
     setSubmitting(true);
     try {
       const res = await api.register({
-        role: regRole,
         name: regName,
         phone: regPhone,
         email: regEmail,
         city: regCity,
         password: regPassword,
-        vehicle_name: regRole === 'vendor' ? regVehicleName : undefined,
-        vehicle_number: regRole === 'vendor' ? regVehicleNumber : undefined,
-        assigned_hub: regRole === 'helper' ? regHub : undefined,
       });
       setSession(res.access_token, res.user);
       router.push('/dashboard');
@@ -118,17 +110,20 @@ export default function AuthPage() {
                 <span className="font-bold uppercase tracking-wider text-brand-blue">Quick Demo Accounts</span>
                 <span className="text-slate-500">Password: <code className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 font-bold">password123</code></span>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <button type="button" onClick={() => fillDemo('9876543210')} className="px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-brand-blue text-xs font-bold">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                <button type="button" onClick={() => fillDemo('9876543210')} className="px-2.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-brand-blue text-xs font-bold">
                   Passenger
                 </button>
-                <button type="button" onClick={() => fillDemo('9529657004')} className="px-3 py-2 rounded-xl bg-brand-blue hover:bg-brand-blueDark text-white text-xs font-bold">
+                <button type="button" onClick={() => fillDemo('9529657000', 'superadmin123')} className="px-2.5 py-2 rounded-xl bg-brand-blueDeep hover:bg-brand-blue text-white text-xs font-bold">
+                  SuperAdmin
+                </button>
+                <button type="button" onClick={() => fillDemo('9529657004')} className="px-2.5 py-2 rounded-xl bg-brand-blue hover:bg-brand-blueDark text-white text-xs font-bold">
                   Admin
                 </button>
-                <button type="button" onClick={() => fillDemo('9123456780')} className="px-3 py-2 rounded-xl bg-brand-greenLight hover:bg-lime-200 border border-lime-300 text-lime-900 text-xs font-bold">
+                <button type="button" onClick={() => fillDemo('9123456780')} className="px-2.5 py-2 rounded-xl bg-brand-greenLight hover:bg-lime-200 border border-lime-300 text-lime-900 text-xs font-bold">
                   Vendor
                 </button>
-                <button type="button" onClick={() => fillDemo('9988776655')} className="px-3 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-xs font-bold">
+                <button type="button" onClick={() => fillDemo('9988776655')} className="px-2.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-xs font-bold">
                   Helper
                 </button>
               </div>
@@ -203,25 +198,12 @@ export default function AuthPage() {
               ) : (
                 <form onSubmit={handleRegister} className="space-y-3.5">
                   <div>
-                    <h2 className="font-bold text-xl text-brand-blueDeep">Join DailyCab</h2>
-                    <p className="text-xs text-slate-500">Inclusive onboarding for commuters &amp; partners.</p>
+                    <h2 className="font-bold text-xl text-brand-blueDeep">Create Passenger Account</h2>
+                    <p className="text-xs text-slate-500">All new public signups start as Passenger. Admin assigns partner or staff roles.</p>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2">
-                    {(['passenger', 'vendor', 'helper'] as const).map((r) => (
-                      <button
-                        key={r}
-                        type="button"
-                        onClick={() => setRegRole(r)}
-                        className={`p-2.5 rounded-xl border text-xs font-bold capitalize transition ${
-                          regRole === r
-                            ? 'border-brand-blue bg-blue-50 text-brand-blueDeep'
-                            : 'border-blue-200 bg-slate-50 text-slate-500'
-                        }`}
-                      >
-                        {r}
-                      </button>
-                    ))}
+                  <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-[11px] font-semibold text-brand-blueDeep">
+                    Role: Passenger (Default) • Contact Admin to upgrade to Vendor / Helper
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -236,20 +218,6 @@ export default function AuthPage() {
                     <input type="text" required value={regCity} onChange={(e) => setRegCity(e.target.value)} placeholder="City"
                       className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
                   </div>
-
-                  {regRole === 'vendor' && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <input type="text" value={regVehicleName} onChange={(e) => setRegVehicleName(e.target.value)} placeholder="Vehicle Name"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-300 text-sm text-slate-900" />
-                      <input type="text" value={regVehicleNumber} onChange={(e) => setRegVehicleNumber(e.target.value)} placeholder="Reg Number (MH 17...)"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-300 text-sm text-slate-900" />
-                    </div>
-                  )}
-
-                  {regRole === 'helper' && (
-                    <input type="text" value={regHub} onChange={(e) => setRegHub(e.target.value)} placeholder="Assigned Hub (e.g. Shrirampur Stand)"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-sky-50 border border-sky-200 text-sm text-slate-900" />
-                  )}
 
                   <input type="password" required minLength={4} value={regPassword} onChange={(e) => setRegPassword(e.target.value)} placeholder="Password (min 4 chars)"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />

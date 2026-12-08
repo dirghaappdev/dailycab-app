@@ -12,6 +12,7 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 @router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, db: Session = Depends(get_db)):
+    """Public self-registration strictly creates a Passenger account only."""
     email_norm = payload.email.strip().lower()
     phone_norm = payload.phone.strip()
 
@@ -27,15 +28,12 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
         )
 
     user = User(
-        role=payload.role,
+        role="passenger",
         name=payload.name.strip(),
         phone=phone_norm,
         email=email_norm,
         password_hash=get_password_hash(payload.password),
         city=payload.city.strip(),
-        vehicle_name=payload.vehicle_name if payload.role == "vendor" else None,
-        vehicle_number=payload.vehicle_number if payload.role == "vendor" else None,
-        assigned_hub=payload.assigned_hub if payload.role == "helper" else None,
     )
     db.add(user)
     db.commit()

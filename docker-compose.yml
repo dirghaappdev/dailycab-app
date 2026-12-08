@@ -26,6 +26,11 @@ services:
       DATABASE_URL: postgresql+psycopg2://dailycab:dailycab_secret@postgres:5432/dailycab_db
       SECRET_KEY: dev-dailycab-jwt-secret-change-in-prod
       CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+      SUPERADMIN_NAME: DailyCab Super Admin
+      SUPERADMIN_PHONE: "9529657000"
+      SUPERADMIN_EMAIL: superadmin@dailycab.co.in
+      SUPERADMIN_PASSWORD: superadmin123
+      SUPERADMIN_CITY: Shrirampur
     ports:
       - "8000:8000"
     depends_on:

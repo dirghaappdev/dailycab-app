@@ -73,7 +73,7 @@ def get_vendor_analytics(
 
 @router.get("/admin", response_model=AdminAnalyticsOut)
 def get_admin_analytics(
-    _: User = Depends(require_role("admin")),
+    _: User = Depends(require_role("admin", "superadmin")),
     db: Session = Depends(get_db),
 ):
     all_seats = db.query(SeatBooking).all()

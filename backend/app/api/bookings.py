@@ -116,7 +116,7 @@ def create_seat_booking(
 def admin_decide_seat_booking(
     booking_id: str,
     payload: AdminSeatDecisionRequest,
-    _: User = Depends(require_role("admin", "helper")),
+    _: User = Depends(require_role("admin", "superadmin", "helper")),
     db: Session = Depends(get_db),
 ):
     booking = db.query(SeatBooking).filter(SeatBooking.id == booking_id).first()
@@ -139,7 +139,7 @@ def admin_decide_seat_booking(
 def share_booking_with_vendor(
     booking_id: str,
     payload: ShareToVendorRequest,
-    _: User = Depends(require_role("admin")),
+    _: User = Depends(require_role("admin", "superadmin")),
     db: Session = Depends(get_db),
 ):
     booking = db.query(SeatBooking).filter(SeatBooking.id == booking_id).first()

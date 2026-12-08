@@ -1,4 +1,4 @@
-export type UserRole = 'passenger' | 'admin' | 'vendor' | 'helper';
+export type UserRole = 'passenger' | 'admin' | 'vendor' | 'helper' | 'superadmin';
 
 export interface User {
   id: string;
@@ -12,6 +12,7 @@ export interface User {
   available_dates: string[];
   seat_rate_to_admin: number;
   assigned_hub?: string | null;
+  is_active?: boolean;
 }
 
 export interface Ride {

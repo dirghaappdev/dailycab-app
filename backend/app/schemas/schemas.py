@@ -6,7 +6,16 @@ from pydantic import BaseModel, Field
 
 # ---------- Auth & Users ----------
 class RegisterRequest(BaseModel):
-    role: str = Field(default="passenger", pattern="^(passenger|vendor|helper)$")
+    # Public registration ALWAYS creates a passenger; roles are assigned manually by Super Admin / Admin.
+    name: str = Field(min_length=2, max_length=120)
+    phone: str = Field(min_length=8, max_length=20)
+    email: str = Field(min_length=5, max_length=160)
+    city: str = Field(default="")
+    password: str = Field(min_length=4, max_length=128)
+
+
+class AdminCreateUserRequest(BaseModel):
+    role: str = Field(default="passenger", pattern="^(passenger|vendor|helper|admin)$")
     name: str = Field(min_length=2, max_length=120)
     phone: str = Field(min_length=8, max_length=20)
     email: str = Field(min_length=5, max_length=160)
@@ -15,6 +24,14 @@ class RegisterRequest(BaseModel):
     vehicle_name: Optional[str] = None
     vehicle_number: Optional[str] = None
     assigned_hub: Optional[str] = None
+
+
+class AssignUserRoleRequest(BaseModel):
+    role: str = Field(pattern="^(passenger|vendor|helper|admin)$")
+    vehicle_name: Optional[str] = None
+    vehicle_number: Optional[str] = None
+    assigned_hub: Optional[str] = None
+    is_active: Optional[bool] = None
 
 
 class LoginRequest(BaseModel):
@@ -35,6 +52,7 @@ class UserOut(BaseModel):
     available_dates: List[str] = []
     seat_rate_to_admin: int = 120
     assigned_hub: Optional[str] = None
+    is_active: bool = True
 
     class Config:
         from_attributes = True

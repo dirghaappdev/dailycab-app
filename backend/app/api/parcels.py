@@ -88,7 +88,7 @@ def create_parcel_booking(
 def update_parcel_status(
     parcel_id: str,
     payload: ParcelStatusUpdateRequest,
-    _: User = Depends(require_role("admin", "helper")),
+    _: User = Depends(require_role("admin", "superadmin", "helper")),
     db: Session = Depends(get_db),
 ):
     parcel = db.query(ParcelBooking).filter(ParcelBooking.id == parcel_id).first()

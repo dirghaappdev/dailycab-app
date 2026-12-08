@@ -24,11 +24,12 @@ export default function DashboardPage() {
 
   const navItems = useMemo(() => {
     if (!user) return [];
-    if (user.role === 'admin') {
+    if (user.role === 'superadmin' || user.role === 'admin') {
       return [
         { id: 'overview', label: 'Analytics' },
         { id: 'rides', label: 'Post & Rides' },
         { id: 'requests', label: 'Bookings' },
+        { id: 'users', label: 'Users & Roles' },
         { id: 'rules', label: 'Rules & Rates' },
         { id: 'settings', label: 'Settings' },
       ];
@@ -149,7 +150,7 @@ export default function DashboardPage() {
               <SettingsPanel />
             ) : user.role === 'passenger' ? (
               <PassengerWorkspace activeTab={activeTab} onTabChange={setActiveTab} />
-            ) : user.role === 'admin' ? (
+            ) : user.role === 'admin' || user.role === 'superadmin' ? (
               <AdminWorkspace activeTab={activeTab} />
             ) : user.role === 'vendor' ? (
               <VendorWorkspace activeTab={activeTab} />

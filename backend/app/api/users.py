@@ -1,14 +1,22 @@
-from typing import List
+from datetime import date, timedelta
+from typing import List, Optional
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_role
+from app.core.security import get_password_hash
 from app.db.database import get_db
 from app.db.models import User
-from app.schemas.schemas import UpdateProfileRequest, UserOut
+from app.schemas.schemas import (
+    AdminCreateUserRequest,
+    AssignUserRoleRequest,
+    UpdateProfileRequest,
+    UserOut,
+)
 
-router = APIRouter(prefix="/users", tags=["Users & Profile"])
+router = APIRouter(prefix="/users", tags=["Users & Role Management"])
 
 
 @router.get("/me", response_model=UserOut)
@@ -46,14 +54,140 @@ def delete_my_profile(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if current_user.role == "superadmin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The primary Super Admin account cannot be self-deleted.",
+        )
     db.delete(current_user)
+    db.commit()
+    return None
+
+
+@router.get("", response_model=List[UserOut])
+def list_all_users(
+    role: Optional[str] = Query(default=None),
+    _: User = Depends(require_role("admin", "superadmin")),
+    db: Session = Depends(get_db),
+):
+    query = db.query(User)
+    if role and role != "all":
+        query = query.filter(User.role == role)
+    users = query.order_by(User.created_at.desc()).all()
+    return [UserOut.model_validate(u) for u in users]
+
+
+@router.post("", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+def create_user_manually(
+    payload: AdminCreateUserRequest,
+    actor: User = Depends(require_role("admin", "superadmin")),
+    db: Session = Depends(get_db),
+):
+    if payload.role == "admin" and actor.role != "superadmin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only Super Admin can create Admin accounts.",
+        )
+
+    email_norm = payload.email.strip().lower()
+    phone_norm = payload.phone.strip()
+    existing = (
+        db.query(User)
+        .filter((User.phone == phone_norm) | (func.lower(User.email) == email_norm))
+        .first()
+    )
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="User with this mobile number or email already exists.",
+        )
+
+    today = date.today()
+    user = User(
+        role=payload.role,
+        name=payload.name.strip(),
+        phone=phone_norm,
+        email=email_norm,
+        password_hash=get_password_hash(payload.password),
+        city=payload.city.strip(),
+        vehicle_name=(payload.vehicle_name or "AC Cab") if payload.role == "vendor" else None,
+        vehicle_number=(payload.vehicle_number or "MH 17 XX 0000") if payload.role == "vendor" else None,
+        available_dates=[(today + timedelta(days=i)).isoformat() for i in range(3)] if payload.role == "vendor" else [],
+        assigned_hub=(payload.assigned_hub or f"{payload.city.strip()} Hub") if payload.role == "helper" else None,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return UserOut.model_validate(user)
+
+
+@router.patch("/{user_id}/role", response_model=UserOut)
+def assign_user_role(
+    user_id: str,
+    payload: AssignUserRoleRequest,
+    actor: User = Depends(require_role("admin", "superadmin")),
+    db: Session = Depends(get_db),
+):
+    target = db.query(User).filter(User.id == user_id).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found")
+    if target.role == "superadmin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Super Admin role cannot be modified.",
+        )
+    if (payload.role == "admin" or target.role == "admin") and actor.role != "superadmin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only Super Admin can assign or modify Admin roles.",
+        )
+
+    target.role = payload.role
+    if payload.role == "vendor":
+        if payload.vehicle_name is not None:
+            target.vehicle_name = payload.vehicle_name
+        elif not target.vehicle_name:
+            target.vehicle_name = "AC Cab"
+        if payload.vehicle_number is not None:
+            target.vehicle_number = payload.vehicle_number
+        elif not target.vehicle_number:
+            target.vehicle_number = "MH 17 XX 0000"
+        if not target.available_dates:
+            today = date.today()
+            target.available_dates = [(today + timedelta(days=i)).isoformat() for i in range(3)]
+    elif payload.role == "helper":
+        if payload.assigned_hub is not None:
+            target.assigned_hub = payload.assigned_hub
+        elif not target.assigned_hub:
+            target.assigned_hub = f"{target.city or 'Main'} Hub"
+
+    if payload.is_active is not None:
+        target.is_active = payload.is_active
+
+    db.commit()
+    db.refresh(target)
+    return UserOut.model_validate(target)
+
+
+@router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_user_by_superadmin(
+    user_id: str,
+    _: User = Depends(require_role("superadmin")),
+    db: Session = Depends(get_db),
+):
+    target = db.query(User).filter(User.id == user_id).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found")
+    if target.role == "superadmin":
+        raise HTTPException(status_code=403, detail="Cannot delete Super Admin")
+    db.delete(target)
     db.commit()
     return None
 
 
 @router.get("/vendors", response_model=List[UserOut])
 def list_vendors(
-    _: User = Depends(require_role("admin")),
+    _: User = Depends(require_role("admin", "superadmin")),
     db: Session = Depends(get_db),
 ):
     vendors = db.query(User).filter(User.role == "vendor", User.is_active == True).all()  # noqa: E712

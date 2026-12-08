@@ -21,7 +21,7 @@ def get_backend_rules(db: Session = Depends(get_db)):
 @router.put("/rules", response_model=BackendConfigOut)
 def update_backend_rules(
     payload: BackendConfigUpdateRequest,
-    _: User = Depends(require_role("admin")),
+    _: User = Depends(require_role("admin", "superadmin")),
     db: Session = Depends(get_db),
 ):
     cfg = db.query(BackendConfig).filter(BackendConfig.id == 1).first()

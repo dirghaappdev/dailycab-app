@@ -74,7 +74,7 @@ def list_or_search_rides(
 @router.post("", response_model=RideOut, status_code=status.HTTP_201_CREATED)
 def create_ride(
     payload: RideCreateRequest,
-    admin_user: User = Depends(require_role("admin")),
+    admin_user: User = Depends(require_role("admin", "superadmin")),
     db: Session = Depends(get_db),
 ):
     ride = Ride(
@@ -98,7 +98,7 @@ def create_ride(
 @router.delete("/{ride_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_ride(
     ride_id: str,
-    _: User = Depends(require_role("admin")),
+    _: User = Depends(require_role("admin", "superadmin")),
     db: Session = Depends(get_db),
 ):
     ride = db.query(Ride).filter(Ride.id == ride_id).first()

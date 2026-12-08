@@ -101,10 +101,10 @@
     helperFields.classList.toggle('hidden', role !== 'helper');
   };
 
-  window.fillDemoLogin = function (phoneOrEmail) {
+  window.fillDemoLogin = function (phoneOrEmail, pwd = 'password123') {
     switchAuthTab('login');
     document.getElementById('login-identifier').value = phoneOrEmail;
-    document.getElementById('login-password').value = 'password123';
+    document.getElementById('login-password').value = pwd;
     document.getElementById('login-error').classList.add('hidden');
   };
 
@@ -134,8 +134,8 @@
 
   window.handleRegister = function (e) {
     e.preventDefault();
-    const roleEl = document.querySelector('input[name="reg-role"]:checked');
-    const role = roleEl ? roleEl.value : 'passenger';
+    // Public registration strictly creates a Passenger account only; Admin/SuperAdmin assigns other roles manually.
+    const role = 'passenger';
     const name = document.getElementById('reg-name').value.trim();
     const phone = document.getElementById('reg-phone').value.trim();
     const email = document.getElementById('reg-email').value.trim().toLowerCase();
@@ -161,21 +161,12 @@
       createdAt: Store.getOffsetDate(0)
     };
 
-    if (role === 'vendor') {
-      newUser.vehicleName = document.getElementById('reg-vehicle-name').value.trim() || 'AC Cab';
-      newUser.vehicleNumber = document.getElementById('reg-vehicle-num').value.trim() || 'MH 17 XX 0000';
-      newUser.availableDates = [Store.getOffsetDate(0), Store.getOffsetDate(1), Store.getOffsetDate(2)];
-      newUser.seatRateToAdmin = 120;
-    } else if (role === 'helper') {
-      newUser.assignedHub = document.getElementById('reg-helper-hub').value.trim() || `${city} Hub`;
-    }
-
     state.users.push(newUser);
     state.currentUserId = newUser.id;
     Store.saveState(state);
     errEl.classList.add('hidden');
     activeTab = getDefaultTabForRole(role);
-    showToast(`Welcome to DailyCab, ${name}!`, 'success');
+    showToast(`Passenger account created for ${name}!`, 'success');
     renderApp();
   };
 
@@ -201,18 +192,19 @@
   };
 
   function getDefaultTabForRole(role) {
-    if (role === 'admin') return 'overview';
+    if (role === 'admin' || role === 'superadmin') return 'overview';
     if (role === 'vendor') return 'shared';
     if (role === 'helper') return 'manifest';
     return 'search';
   }
 
   function getNavItemsForRole(role) {
-    if (role === 'admin') {
+    if (role === 'admin' || role === 'superadmin') {
       return [
         { id: 'overview', label: 'Analytics', icon: 'fa-chart-pie' },
         { id: 'rides', label: 'Post & Rides', icon: 'fa-route' },
         { id: 'requests', label: 'Bookings', icon: 'fa-inbox' },
+        { id: 'users', label: 'Users & Roles', icon: 'fa-users-gear' },
         { id: 'rules', label: 'Rules & Rates', icon: 'fa-sliders' },
         { id: 'settings', label: 'Settings', icon: 'fa-gear' }
       ];
@@ -269,6 +261,7 @@
     }
 
     const roleStyles = {
+      superadmin: { label: 'Super Admin', cls: 'bg-brand-green text-brand-blueDeep' },
       admin: { label: 'Admin', cls: 'bg-brand-green text-brand-blueDeep' },
       passenger: { label: 'Passenger', cls: 'bg-white text-brand-blueDeep' },
       vendor: { label: 'Vendor', cls: 'bg-emerald-300 text-brand-blueDeep' },
@@ -330,10 +323,11 @@
       else if (activeTab === 'parcel') main.innerHTML = renderPassengerSearchView(user, 'parcel');
       else if (activeTab === 'bookings') main.innerHTML = renderPassengerBookingsView(user);
       else if (activeTab === 'analytics') main.innerHTML = renderPassengerAnalyticsView(user);
-    } else if (user.role === 'admin') {
+    } else if (user.role === 'admin' || user.role === 'superadmin') {
       if (activeTab === 'overview') main.innerHTML = renderAdminOverviewView(user);
       else if (activeTab === 'rides') main.innerHTML = renderAdminRidesView(user);
       else if (activeTab === 'requests') main.innerHTML = renderAdminRequestsView(user);
+      else if (activeTab === 'users') main.innerHTML = renderAdminUsersView(user);
       else if (activeTab === 'rules') main.innerHTML = renderAdminRulesView(user);
     } else if (user.role === 'vendor') {
       if (activeTab === 'shared') main.innerHTML = renderVendorSharedView(user);
@@ -344,7 +338,7 @@
   }
 
   function getNavBadgeCount(user, tabId) {
-    if (user.role === 'admin' && tabId === 'requests') {
+    if ((user.role === 'admin' || user.role === 'superadmin') && tabId === 'requests') {
       const pendingSeats = state.seatBookings.filter(b => b.status === 'pending').length;
       const pendingParcels = state.parcelBookings.filter(p => p.status === 'pending').length;
       return pendingSeats + pendingParcels;
@@ -1813,6 +1807,294 @@
     saveAndRender();
   };
 
+  // --- Admin / Super Admin Users & Role Management View ---
+  let adminUserRoleFilter = 'all';
+
+  function renderAdminUsersView(currentUser) {
+    const isSuperAdmin = currentUser.role === 'superadmin';
+    const filteredUsers = state.users.filter(u => adminUserRoleFilter === 'all' || u.role === adminUserRoleFilter);
+    const rolePillColors = {
+      superadmin: 'bg-brand-blueDeep text-white',
+      admin: 'bg-brand-blue text-white',
+      vendor: 'bg-brand-green text-brand-blueDeep',
+      helper: 'bg-blue-100 text-brand-blueDeep',
+      passenger: 'bg-slate-100 text-slate-800'
+    };
+
+    return `
+      <div class="space-y-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h1 class="font-display font-black text-2xl text-brand-blueDeep">Users &amp; Role Management</h1>
+            <p class="text-xs text-slate-600">
+              All public signups register as <strong>Passenger</strong>. Create accounts manually or assign roles (${isSuperAdmin ? 'Vendor, Helper, Admin' : 'Vendor, Helper'}) here.
+            </p>
+          </div>
+          <span class="self-start px-3 py-1.5 rounded-xl bg-blue-50 border border-blue-200 text-[11px] font-bold text-brand-blueDeep">
+            <i class="fa-solid fa-terminal mr-1 text-brand-blue"></i>SuperAdmin CLI Bootstrap Ready
+          </span>
+        </div>
+
+        <!-- Create User Manually -->
+        <form onsubmit="handleAdminCreateUser(event)" class="futuristic-card rounded-3xl p-5 sm:p-6 space-y-4">
+          <h2 class="font-display font-bold text-lg text-brand-blueDeep">Create User Manually</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Assign Role</label>
+              <select id="adm-usr-role" onchange="toggleAdminCreateUserFields()"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm font-semibold text-slate-900">
+                <option value="vendor">Vendor (Fleet Partner)</option>
+                <option value="helper">Helper (Hub Staff)</option>
+                <option value="passenger">Passenger</option>
+                ${isSuperAdmin ? '<option value="admin">Admin (Dispatch Manager)</option>' : ''}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
+              <input id="adm-usr-name" type="text" required placeholder="e.g. Suresh Travels"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Mobile Number</label>
+              <input id="adm-usr-phone" type="tel" required placeholder="10-digit mobile"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Email Address</label>
+              <input id="adm-usr-email" type="email" required placeholder="user@dailycab.co.in"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">City</label>
+              <input id="adm-usr-city" type="text" required value="Shrirampur"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Initial Password</label>
+              <input id="adm-usr-pass" type="password" required minlength="4" placeholder="Min 4 chars"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            </div>
+          </div>
+
+          <div id="adm-usr-vendor-fields" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input id="adm-usr-vname" type="text" placeholder="Vehicle Name (e.g. Maruti Ertiga AC)"
+              class="px-3.5 py-2.5 rounded-xl bg-brand-greenLight/40 border border-lime-300 text-sm text-slate-900">
+            <input id="adm-usr-vnum" type="text" placeholder="Vehicle Number (e.g. MH 17 AB 1234)"
+              class="px-3.5 py-2.5 rounded-xl bg-brand-greenLight/40 border border-lime-300 text-sm text-slate-900">
+          </div>
+
+          <div id="adm-usr-helper-fields" class="hidden">
+            <input id="adm-usr-hub" type="text" placeholder="Assigned Hub (e.g. Shrirampur Bus Stand Hub)"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-blue-50 border border-blue-200 text-sm text-slate-900">
+          </div>
+
+          <button type="submit" class="px-5 py-2.5 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider">
+            <i class="fa-solid fa-user-plus mr-1.5 text-brand-greenLight"></i> Create User Account
+          </button>
+        </form>
+
+        <!-- Filter Users -->
+        <div class="flex flex-wrap gap-2">
+          ${['all', 'passenger', 'vendor', 'helper', 'admin', 'superadmin'].map(r => `
+            <button type="button" onclick="setAdminUserFilter('${r}')"
+              class="px-3.5 py-1.5 rounded-full text-xs font-bold capitalize transition ${
+                adminUserRoleFilter === r ? 'bg-brand-blue text-white shadow-sm' : 'bg-white border border-blue-200 text-slate-600 hover:text-brand-blue'
+              }">
+              ${r}
+            </button>
+          `).join('')}
+        </div>
+
+        <!-- Users List -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          ${filteredUsers.map(u => {
+            const canModify = u.role !== 'superadmin' && (isSuperAdmin || u.role !== 'admin');
+            return `
+              <div class="glass-panel-dark rounded-2xl p-4 flex items-start justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="font-display font-bold text-base text-brand-blueDeep">${escapeHtml(u.name)}</span>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${rolePillColors[u.role] || rolePillColors.passenger}">
+                      ${escapeHtml(u.role)}
+                    </span>
+                  </div>
+                  <div class="text-xs text-slate-600 mt-1">${escapeHtml(u.phone)} • ${escapeHtml(u.email)} • ${escapeHtml(u.city || '')}</div>
+                  ${u.vehicleName ? `<div class="text-xs text-brand-blue font-semibold mt-0.5">${escapeHtml(u.vehicleName)} (${escapeHtml(u.vehicleNumber || '')})</div>` : ''}
+                  ${u.assignedHub ? `<div class="text-xs text-brand-blue font-semibold mt-0.5">Hub: ${escapeHtml(u.assignedHub)}</div>` : ''}
+                </div>
+                ${canModify ? `
+                  <div class="flex flex-col gap-1.5 shrink-0">
+                    <button type="button" onclick="openAssignRoleModal('${u.id}')"
+                      class="px-3 py-1.5 rounded-xl btn-cab-green text-xs font-bold">
+                      Assign Role
+                    </button>
+                    ${isSuperAdmin ? `
+                      <button type="button" onclick="deleteUserBySuperAdmin('${u.id}')"
+                        class="px-3 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-bold">
+                        Remove
+                      </button>
+                    ` : ''}
+                  </div>
+                ` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  window.setAdminUserFilter = function (r) {
+    adminUserRoleFilter = r;
+    renderApp();
+  };
+
+  window.toggleAdminCreateUserFields = function () {
+    const role = document.getElementById('adm-usr-role')?.value || 'passenger';
+    document.getElementById('adm-usr-vendor-fields')?.classList.toggle('hidden', role !== 'vendor');
+    document.getElementById('adm-usr-helper-fields')?.classList.toggle('hidden', role !== 'helper');
+  };
+
+  window.handleAdminCreateUser = function (e) {
+    e.preventDefault();
+    const actor = getCurrentUser();
+    const role = document.getElementById('adm-usr-role').value;
+    if (role === 'admin' && actor.role !== 'superadmin') {
+      showToast('Only Super Admin can create Admin accounts.', 'error');
+      return;
+    }
+    const name = document.getElementById('adm-usr-name').value.trim();
+    const phone = document.getElementById('adm-usr-phone').value.trim();
+    const email = document.getElementById('adm-usr-email').value.trim().toLowerCase();
+    const city = document.getElementById('adm-usr-city').value.trim();
+    const password = document.getElementById('adm-usr-pass').value;
+
+    if (state.users.some(u => u.phone === phone || u.email.toLowerCase() === email)) {
+      showToast('A user with this mobile number or email already exists.', 'error');
+      return;
+    }
+
+    const created = {
+      id: Store.generateId('usr'),
+      role,
+      name,
+      phone,
+      email,
+      password,
+      city,
+      createdAt: Store.getOffsetDate(0)
+    };
+    if (role === 'vendor') {
+      created.vehicleName = document.getElementById('adm-usr-vname').value.trim() || 'AC Cab';
+      created.vehicleNumber = document.getElementById('adm-usr-vnum').value.trim() || 'MH 17 XX 0000';
+      created.availableDates = [Store.getOffsetDate(0), Store.getOffsetDate(1), Store.getOffsetDate(2)];
+      created.seatRateToAdmin = 120;
+    } else if (role === 'helper') {
+      created.assignedHub = document.getElementById('adm-usr-hub').value.trim() || `${city} Hub`;
+    }
+
+    state.users.unshift(created);
+    showToast(`Created ${role.toUpperCase()} account for ${name}!`, 'success');
+    saveAndRender();
+  };
+
+  window.openAssignRoleModal = function (userId) {
+    const actor = getCurrentUser();
+    const target = state.users.find(u => u.id === userId);
+    if (!target || target.role === 'superadmin') return;
+    const isSuperAdmin = actor.role === 'superadmin';
+    const modalRoot = document.getElementById('modal-root');
+    const modalCard = document.getElementById('modal-card');
+    modalRoot.classList.remove('hidden');
+    modalRoot.classList.add('flex');
+
+    modalCard.innerHTML = `
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-brand-blue">Manual Role Assignment</span>
+          <h3 class="font-display font-bold text-xl text-brand-blueDeep">${escapeHtml(target.name)}</h3>
+          <p class="text-xs text-slate-600">${escapeHtml(target.phone)} • Current: ${escapeHtml(target.role.toUpperCase())}</p>
+        </div>
+        <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-blue-50 text-brand-blueDeep flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <form onsubmit="confirmAssignRole(event, '${target.id}')" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Assign New Role</label>
+          <select id="assign-role-select" onchange="toggleAssignRoleModalFields()"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm font-semibold text-slate-900">
+            <option value="passenger" ${target.role === 'passenger' ? 'selected' : ''}>Passenger</option>
+            <option value="vendor" ${target.role === 'vendor' ? 'selected' : ''}>Vendor (Fleet Partner)</option>
+            <option value="helper" ${target.role === 'helper' ? 'selected' : ''}>Helper (Hub Staff)</option>
+            ${isSuperAdmin ? `<option value="admin" ${target.role === 'admin' ? 'selected' : ''}>Admin (Dispatch Manager)</option>` : ''}
+          </select>
+        </div>
+
+        <div id="assign-vendor-fields" class="${target.role === 'vendor' ? '' : 'hidden'} space-y-2.5">
+          <input id="assign-vname" type="text" value="${escapeHtml(target.vehicleName || '')}" placeholder="Vehicle Name (e.g. Maruti Ertiga AC)"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+          <input id="assign-vnum" type="text" value="${escapeHtml(target.vehicleNumber || '')}" placeholder="Vehicle Number (e.g. MH 17 AB 1234)"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+        </div>
+
+        <div id="assign-helper-fields" class="${target.role === 'helper' ? '' : 'hidden'}">
+          <input id="assign-hub" type="text" value="${escapeHtml(target.assignedHub || '')}" placeholder="Assigned Hub (e.g. Shrirampur Stand)"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+        </div>
+
+        <button type="submit" class="w-full py-3 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider">
+          Save Assigned Role
+        </button>
+      </form>
+    `;
+  };
+
+  window.toggleAssignRoleModalFields = function () {
+    const role = document.getElementById('assign-role-select')?.value || 'passenger';
+    document.getElementById('assign-vendor-fields')?.classList.toggle('hidden', role !== 'vendor');
+    document.getElementById('assign-helper-fields')?.classList.toggle('hidden', role !== 'helper');
+  };
+
+  window.confirmAssignRole = function (e, userId) {
+    e.preventDefault();
+    const actor = getCurrentUser();
+    const target = state.users.find(u => u.id === userId);
+    const newRole = document.getElementById('assign-role-select').value;
+    if (!target || target.role === 'superadmin') return;
+    if ((newRole === 'admin' || target.role === 'admin') && actor.role !== 'superadmin') {
+      showToast('Only Super Admin can assign or modify Admin roles.', 'error');
+      return;
+    }
+
+    target.role = newRole;
+    if (newRole === 'vendor') {
+      target.vehicleName = document.getElementById('assign-vname').value.trim() || target.vehicleName || 'AC Cab';
+      target.vehicleNumber = document.getElementById('assign-vnum').value.trim() || target.vehicleNumber || 'MH 17 XX 0000';
+      if (!Array.isArray(target.availableDates) || target.availableDates.length === 0) {
+        target.availableDates = [Store.getOffsetDate(0), Store.getOffsetDate(1), Store.getOffsetDate(2)];
+      }
+      target.seatRateToAdmin = target.seatRateToAdmin || 120;
+    } else if (newRole === 'helper') {
+      target.assignedHub = document.getElementById('assign-hub').value.trim() || target.assignedHub || `${target.city || 'Main'} Hub`;
+    }
+
+    closeModal();
+    showToast(`${target.name} is now ${newRole.toUpperCase()}!`, 'success');
+    saveAndRender();
+  };
+
+  window.deleteUserBySuperAdmin = function (userId) {
+    const actor = getCurrentUser();
+    if (actor.role !== 'superadmin') return;
+    const target = state.users.find(u => u.id === userId);
+    if (!target || target.role === 'superadmin') return;
+    state.users = state.users.filter(u => u.id !== userId);
+    showToast(`Removed user ${target.name}.`, 'info');
+    saveAndRender();
+  };
+
   // =========================================================
   // 5. VENDOR VIEWS & FLOWS
   // =========================================================
@@ -2096,16 +2378,22 @@
         </div>
 
         <!-- Delete Profile (Danger Zone) -->
-        <div class="rounded-3xl p-5 bg-rose-50 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h3 class="font-display font-bold text-base text-rose-800">Delete Profile</h3>
-            <p class="text-xs text-rose-700/80">Permanently remove your DailyCab account and profile data from this device.</p>
+        ${user.role !== 'superadmin' ? `
+          <div class="rounded-3xl p-5 bg-rose-50 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h3 class="font-display font-bold text-base text-rose-800">Delete Profile</h3>
+              <p class="text-xs text-rose-700/80">Permanently remove your DailyCab account and profile data from this device.</p>
+            </div>
+            <button type="button" onclick="openDeleteProfileModal()"
+              class="shrink-0 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs uppercase tracking-wider transition">
+              <i class="fa-solid fa-user-xmark mr-1.5"></i>Delete Profile
+            </button>
           </div>
-          <button type="button" onclick="openDeleteProfileModal()"
-            class="shrink-0 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs uppercase tracking-wider transition">
-            <i class="fa-solid fa-user-xmark mr-1.5"></i>Delete Profile
-          </button>
-        </div>
+        ` : `
+          <div class="rounded-3xl p-5 bg-blue-50 border border-blue-200 text-xs text-brand-blueDeep">
+            <strong>Super Admin Protection:</strong> The primary Super Admin account cannot be self-deleted.
+          </div>
+        `}
       </div>
     `;
   }

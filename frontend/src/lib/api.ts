@@ -68,6 +68,14 @@ export const api = {
     request<User>('/users/me', { method: 'PATCH', body: JSON.stringify(payload) }, token),
   deleteMe: (token: string) => request<void>('/users/me', { method: 'DELETE' }, token),
   listVendors: (token: string) => request<User[]>('/users/vendors', {}, token),
+  listUsers: (token: string, role?: string) =>
+    request<User[]>(`/users${role && role !== 'all' ? `?role=${encodeURIComponent(role)}` : ''}`, {}, token),
+  createUser: (token: string, payload: Record<string, unknown>) =>
+    request<User>('/users', { method: 'POST', body: JSON.stringify(payload) }, token),
+  assignUserRole: (token: string, userId: string, payload: Record<string, unknown>) =>
+    request<User>(`/users/${userId}/role`, { method: 'PATCH', body: JSON.stringify(payload) }, token),
+  deleteUser: (token: string, userId: string) =>
+    request<void>(`/users/${userId}`, { method: 'DELETE' }, token),
 
   // Rides
   searchRides: (params: { travel_date?: string; source?: string; destination?: string; parcel_only?: boolean; include_past?: boolean }) => {

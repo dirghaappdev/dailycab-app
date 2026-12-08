@@ -10,14 +10,35 @@ interface Props {
 }
 
 export default function AdminWorkspace({ activeTab }: Props) {
-  const { token } = useAuth();
+  const { user, token } = useAuth();
+  const isSuperAdmin = user?.role === 'superadmin';
   const [analytics, setAnalytics] = useState<AdminAnalytics | null>(null);
   const [rides, setRides] = useState<Ride[]>([]);
   const [seatBookings, setSeatBookings] = useState<SeatBooking[]>([]);
   const [parcels, setParcels] = useState<ParcelBooking[]>([]);
   const [vendors, setVendors] = useState<User[]>([]);
+  const [allUsers, setAllUsers] = useState<User[]>([]);
   const [config, setConfig] = useState<BackendConfig | null>(null);
   const [toast, setToast] = useState('');
+
+  // Manual User Creation State
+  const [newRole, setNewRole] = useState<'passenger' | 'vendor' | 'helper' | 'admin'>('vendor');
+  const [newName, setNewName] = useState('');
+  const [newPhone, setNewPhone] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [newCity, setNewCity] = useState('Shrirampur');
+  const [newPassword, setNewPassword] = useState('');
+  const [newVehicleName, setNewVehicleName] = useState('');
+  const [newVehicleNumber, setNewVehicleNumber] = useState('');
+  const [newHub, setNewHub] = useState('');
+  const [roleFilter, setRoleFilter] = useState('all');
+
+  // Role Assignment Modal State
+  const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [assignRole, setAssignRole] = useState<'passenger' | 'vendor' | 'helper' | 'admin'>('passenger');
+  const [assignVehicleName, setAssignVehicleName] = useState('');
+  const [assignVehicleNumber, setAssignVehicleNumber] = useState('');
+  const [assignHub, setAssignHub] = useState('');
 
   // Post Ride Form
   const [rideDate, setRideDate] = useState(() => {
@@ -44,12 +65,13 @@ export default function AdminWorkspace({ activeTab }: Props) {
 
   const loadAll = useCallback(async () => {
     if (!token) return;
-    const [ana, rds, bks, pcls, vends, cfg] = await Promise.all([
+    const [ana, rds, bks, pcls, vends, usrs, cfg] = await Promise.all([
       api.getAdminAnalytics(token),
       api.searchRides({ include_past: true }),
       api.listSeatBookings(token),
       api.listParcels(token),
       api.listVendors(token),
+      api.listUsers(token),
       api.getRules(),
     ]);
     setAnalytics(ana);
@@ -57,6 +79,7 @@ export default function AdminWorkspace({ activeTab }: Props) {
     setSeatBookings(bks);
     setParcels(pcls);
     setVendors(vends);
+    setAllUsers(usrs);
     setConfig(cfg);
     setBookingRulesText(cfg.booking_rules.join('\n'));
     setParcelRulesText(cfg.parcel_rules.join('\n'));
@@ -104,6 +127,53 @@ export default function AdminWorkspace({ activeTab }: Props) {
       parcel_weights: config.parcel_weights,
     });
     setToast('Backend rules updated!');
+    await loadAll();
+  };
+
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token) return;
+    await api.createUser(token, {
+      role: newRole,
+      name: newName,
+      phone: newPhone,
+      email: newEmail,
+      city: newCity,
+      password: newPassword,
+      vehicle_name: newRole === 'vendor' ? newVehicleName : undefined,
+      vehicle_number: newRole === 'vendor' ? newVehicleNumber : undefined,
+      assigned_hub: newRole === 'helper' ? newHub : undefined,
+    });
+    setNewName('');
+    setNewPhone('');
+    setNewEmail('');
+    setNewPassword('');
+    setNewVehicleName('');
+    setNewVehicleNumber('');
+    setNewHub('');
+    setToast(`Created user (${newRole}) manually.`);
+    await loadAll();
+  };
+
+  const openRoleModal = (u: User) => {
+    setEditingUser(u);
+    setAssignRole((u.role === 'superadmin' ? 'admin' : u.role) as 'passenger' | 'vendor' | 'helper' | 'admin');
+    setAssignVehicleName(u.vehicle_name || '');
+    setAssignVehicleNumber(u.vehicle_number || '');
+    setAssignHub(u.assigned_hub || '');
+  };
+
+  const handleAssignRole = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token || !editingUser) return;
+    await api.assignUserRole(token, editingUser.id, {
+      role: assignRole,
+      vehicle_name: assignRole === 'vendor' ? assignVehicleName : undefined,
+      vehicle_number: assignRole === 'vendor' ? assignVehicleNumber : undefined,
+      assigned_hub: assignRole === 'helper' ? assignHub : undefined,
+    });
+    setToast(`Updated ${editingUser.name} to ${assignRole.toUpperCase()}.`);
+    setEditingUser(null);
     await loadAll();
   };
 
@@ -271,6 +341,133 @@ export default function AdminWorkspace({ activeTab }: Props) {
           <button type="button" onClick={handleSaveRules} className="px-6 py-3 rounded-xl btn-bio-electric text-xs font-bold uppercase">
             Save &amp; Publish Backend Rules
           </button>
+        </div>
+      )}
+
+      {activeTab === 'users' && (
+        <div className="space-y-6">
+          <div>
+            <h1 className="text-2xl font-black text-brand-blueDeep">Users &amp; Role Management</h1>
+            <p className="text-xs text-slate-600">
+              All public signups start as Passenger. Create users manually or assign Vendor, Helper{isSuperAdmin ? ', or Admin' : ''} roles here.
+            </p>
+          </div>
+
+          <form onSubmit={handleCreateUser} className="futuristic-card rounded-3xl p-6 space-y-4">
+            <h2 className="font-bold text-lg text-brand-blueDeep">Create User Manually</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <select value={newRole} onChange={(e) => setNewRole(e.target.value as 'passenger' | 'vendor' | 'helper' | 'admin')}
+                className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm font-semibold text-slate-900">
+                <option value="passenger">Passenger</option>
+                <option value="vendor">Vendor</option>
+                <option value="helper">Helper</option>
+                {isSuperAdmin && <option value="admin">Admin</option>}
+              </select>
+              <input type="text" required value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Full Name"
+                className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+              <input type="tel" required value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="Mobile Number"
+                className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+              <input type="email" required value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="Email Address"
+                className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+              <input type="text" required value={newCity} onChange={(e) => setNewCity(e.target.value)} placeholder="City"
+                className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+              <input type="password" required minLength={4} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="Initial Password"
+                className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+            </div>
+
+            {newRole === 'vendor' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input type="text" value={newVehicleName} onChange={(e) => setNewVehicleName(e.target.value)} placeholder="Vehicle Name (e.g. Ertiga AC)"
+                  className="px-3 py-2.5 rounded-xl bg-brand-greenLight/40 border border-lime-300 text-sm text-slate-900" />
+                <input type="text" value={newVehicleNumber} onChange={(e) => setNewVehicleNumber(e.target.value)} placeholder="Vehicle Number (e.g. MH 17 AB 1234)"
+                  className="px-3 py-2.5 rounded-xl bg-brand-greenLight/40 border border-lime-300 text-sm text-slate-900" />
+              </div>
+            )}
+            {newRole === 'helper' && (
+              <input type="text" value={newHub} onChange={(e) => setNewHub(e.target.value)} placeholder="Assigned Hub (e.g. Shrirampur Stand)"
+                className="w-full px-3 py-2.5 rounded-xl bg-blue-50 border border-blue-200 text-sm text-slate-900" />
+            )}
+
+            <button type="submit" className="px-5 py-2.5 rounded-xl btn-bio-electric text-xs font-bold uppercase">
+              Create User
+            </button>
+          </form>
+
+          <div className="flex flex-wrap gap-2">
+            {['all', 'passenger', 'vendor', 'helper', 'admin', 'superadmin'].map((r) => (
+              <button key={r} type="button" onClick={() => setRoleFilter(r)}
+                className={`px-3 py-1.5 rounded-full text-xs font-bold capitalize ${
+                  roleFilter === r ? 'bg-brand-blue text-white' : 'bg-white border border-blue-200 text-slate-600'
+                }`}>
+                {r}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {allUsers
+              .filter((u) => roleFilter === 'all' || u.role === roleFilter)
+              .map((u) => {
+                const canModify = u.role !== 'superadmin' && (isSuperAdmin || u.role !== 'admin');
+                return (
+                  <div key={u.id} className="glass-panel-dark rounded-2xl p-4 flex items-start justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-brand-blueDeep">{u.name}</span>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-brand-greenLight text-lime-900">
+                          {u.role}
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-600 mt-0.5">{u.phone} • {u.email} • {u.city}</div>
+                      {u.vehicle_name && <div className="text-xs text-brand-blue mt-0.5">{u.vehicle_name} ({u.vehicle_number})</div>}
+                      {u.assigned_hub && <div className="text-xs text-brand-blue mt-0.5">Hub: {u.assigned_hub}</div>}
+                    </div>
+                    {canModify && (
+                      <button type="button" onClick={() => openRoleModal(u)}
+                        className="shrink-0 px-3 py-1.5 rounded-xl btn-cab-green text-xs font-bold">
+                        Assign Role
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+          </div>
+        </div>
+      )}
+
+      {editingUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-sky-900/35 p-4">
+          <form onSubmit={handleAssignRole} className="futuristic-card rounded-3xl p-6 max-w-md w-full space-y-4">
+            <div className="flex justify-between items-center">
+              <h3 className="text-lg font-bold text-brand-blueDeep">Assign Role: {editingUser.name}</h3>
+              <button type="button" onClick={() => setEditingUser(null)}>✕</button>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Select Role</label>
+              <select value={assignRole} onChange={(e) => setAssignRole(e.target.value as 'passenger' | 'vendor' | 'helper' | 'admin')}
+                className="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+                <option value="passenger">Passenger</option>
+                <option value="vendor">Vendor</option>
+                <option value="helper">Helper</option>
+                {isSuperAdmin && <option value="admin">Admin</option>}
+              </select>
+            </div>
+            {assignRole === 'vendor' && (
+              <div className="space-y-2">
+                <input type="text" value={assignVehicleName} onChange={(e) => setAssignVehicleName(e.target.value)} placeholder="Vehicle Name"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+                <input type="text" value={assignVehicleNumber} onChange={(e) => setAssignVehicleNumber(e.target.value)} placeholder="Vehicle Number"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+              </div>
+            )}
+            {assignRole === 'helper' && (
+              <input type="text" value={assignHub} onChange={(e) => setAssignHub(e.target.value)} placeholder="Assigned Hub"
+                className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+            )}
+            <button type="submit" className="w-full py-3 rounded-xl btn-bio-electric text-xs font-bold uppercase">
+              Save Assigned Role
+            </button>
+          </form>
         </div>
       )}
 

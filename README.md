@@ -49,12 +49,20 @@ Visit `http://localhost:3000`.
 
 ---
 
-## Demo Accounts (Unified Login — No Role Dropdown)
-Password for all demo accounts: `password123`
+## Super Admin Bootstrap (Option 1: `.env` / CLI)
+Every public signup (`POST /api/v1/auth/register`) strictly creates a **Passenger** account. A single **Super Admin** (`superadmin`) manages manual user creation and role assignments (`passenger`, `vendor`, `helper`, `admin`):
 
-| Role | Mobile / Email |
-| :--- | :--- |
-| **Passenger** | `9876543210` / `passenger@dailycab.co.in` |
-| **Admin** | `9529657004` / `admin@dailycab.co.in` |
-| **Vendor** | `9123456780` / `vendor@dailycab.co.in` |
-| **Helper** | `9988776655` / `helper@dailycab.co.in` |
+```bash
+cd backend
+cp .env.example .env
+python -m app.cli create-superadmin
+```
+
+## Demo Accounts (Unified Login — No Role Dropdown)
+| Role | Mobile / Email | Password |
+| :--- | :--- | :--- |
+| **Super Admin** | `9529657000` / `superadmin@dailycab.co.in` | `superadmin123` |
+| **Passenger** | `9876543210` / `passenger@dailycab.co.in` | `password123` |
+| **Admin** | `9529657004` / `admin@dailycab.co.in` | `password123` |
+| **Vendor** | `9123456780` / `vendor@dailycab.co.in` | `password123` |
+| **Helper** | `9988776655` / `helper@dailycab.co.in` | `password123` |

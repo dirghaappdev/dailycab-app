@@ -51,7 +51,22 @@ def seed_database(db: Session) -> None:
             )
         )
 
-    if db.query(User).count() > 0:
+    # Option 1: Ensure single Super Admin exists from environment config
+    if not db.query(User).filter(User.role == "superadmin").first():
+        db.add(
+            User(
+                id="usr_superadmin_1",
+                role="superadmin",
+                name=settings.SUPERADMIN_NAME,
+                phone=settings.SUPERADMIN_PHONE,
+                email=settings.SUPERADMIN_EMAIL.strip().lower(),
+                password_hash=get_password_hash(settings.SUPERADMIN_PASSWORD),
+                city=settings.SUPERADMIN_CITY,
+            )
+        )
+        db.flush()
+
+    if db.query(User).filter(User.role != "superadmin").count() > 0:
         db.commit()
         return
 

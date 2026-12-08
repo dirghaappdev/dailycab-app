@@ -5,7 +5,7 @@
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
 DO $$ BEGIN
-  CREATE TYPE user_role AS ENUM ('passenger', 'admin', 'vendor', 'helper');
+  CREATE TYPE user_role AS ENUM ('passenger', 'admin', 'vendor', 'helper', 'superadmin');
 EXCEPTION
   WHEN duplicate_object THEN null;
 END $$;

@@ -139,3 +139,56 @@ def test_unified_auth_and_end_to_end_flows():
         adm_ana = client.get("/api/v1/analytics/admin", headers={"Authorization": f"Bearer {admin_token}"})
         assert adm_ana.status_code == 200
         assert adm_ana.json()["seats_shared_with_vendors"] >= 4
+
+
+def test_superadmin_and_passenger_only_signup():
+    with TestClient(app) as client:
+        # 1. Public registration ALWAYS creates a passenger (even if role is passed)
+        reg = client.post(
+            "/api/v1/auth/register",
+            json={
+                "role": "admin",
+                "name": "New Public Rider",
+                "phone": "9000011111",
+                "email": "newrider@dailycab.co.in",
+                "city": "Pune",
+                "password": "password123",
+            },
+        )
+        assert reg.status_code == 201
+        assert reg.json()["user"]["role"] == "passenger"
+        new_user_id = reg.json()["user"]["id"]
+
+        # 2. Bootstrapped Super Admin logs in seamlessly
+        sa_login = client.post(
+            "/api/v1/auth/login",
+            json={"identifier": "9529657000", "password": "superadmin123"},
+        )
+        assert sa_login.status_code == 200
+        assert sa_login.json()["user"]["role"] == "superadmin"
+        sa_token = sa_login.json()["access_token"]
+
+        # 3. Super Admin promotes the signed-up passenger to Vendor
+        assign = client.patch(
+            f"/api/v1/users/{new_user_id}/role",
+            headers={"Authorization": f"Bearer {sa_token}"},
+            json={"role": "vendor", "vehicle_name": "Ertiga VXi", "vehicle_number": "MH 17 Z 9999"},
+        )
+        assert assign.status_code == 200
+        assert assign.json()["role"] == "vendor"
+
+        # 4. Super Admin creates a new Admin manually
+        adm_create = client.post(
+            "/api/v1/users",
+            headers={"Authorization": f"Bearer {sa_token}"},
+            json={
+                "role": "admin",
+                "name": "Ops Manager",
+                "phone": "9000022222",
+                "email": "ops@dailycab.co.in",
+                "city": "Shrirampur",
+                "password": "password123",
+            },
+        )
+        assert adm_create.status_code == 201
+        assert adm_create.json()["role"] == "admin"
