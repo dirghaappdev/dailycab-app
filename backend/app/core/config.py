@@ -20,7 +20,7 @@ class Settings:
 
     # Option 1: Single Super Admin bootstrap via environment variables / CLI (6-digit PIN)
     SUPERADMIN_NAME: str = os.getenv("SUPERADMIN_NAME", "DailyCab Super Admin")
-    SUPERADMIN_PHONE: str = os.getenv("SUPERADMIN_PHONE", "9529657000")
+    SUPERADMIN_PHONE: str = os.getenv("SUPERADMIN_PHONE", "8087998486")
     SUPERADMIN_EMAIL: str = os.getenv("SUPERADMIN_EMAIL", "superadmin@dailycab.co.in")
     SUPERADMIN_PIN: str = os.getenv("SUPERADMIN_PIN", "654321")
     SUPERADMIN_CITY: str = os.getenv("SUPERADMIN_CITY", "Shrirampur")

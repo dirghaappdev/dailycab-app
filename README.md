@@ -61,7 +61,7 @@ python -m app.cli create-superadmin
 ## Demo Accounts (Unified Login — 6-Digit PIN, No Role Dropdown)
 | Role | Mobile / Email | 6-Digit PIN |
 | :--- | :--- | :--- |
-| **Super Admin** | `9529657000` / `superadmin@dailycab.co.in` | `654321` |
+| **Super Admin** | `8087998486` / `superadmin@dailycab.co.in` | `654321` |
 | **Passenger** | `9876543210` / `passenger@dailycab.co.in` | `123456` |
 | **Admin** | `9529657004` / `admin@dailycab.co.in` | `123456` |
 | **Vendor** | `9123456780` / `vendor@dailycab.co.in` | `123456` |

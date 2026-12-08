@@ -6,7 +6,7 @@
 (function (window) {
   'use strict';
 
-  const STORAGE_KEY = 'dailycab_portal_state_v5';
+  const STORAGE_KEY = 'dailycab_portal_state_v6';
 
   const APP_META = {
     name: 'DailyCab',
@@ -41,7 +41,7 @@
           id: 'usr_superadmin_1',
           role: 'superadmin',
           name: 'DailyCab Super Admin',
-          phone: '9529657000',
+          phone: '8087998486',
           email: 'superadmin@dailycab.co.in',
           password: '654321', failedLoginAttempts: 0, lockedUntil: null,
           city: 'Shrirampur',
@@ -363,6 +363,11 @@
             error: '',
             hasOverride
           };
+          const superAdmin = (nextCloudState.users || []).find(u => u.id === 'usr_superadmin_1');
+          if (superAdmin && superAdmin.phone === '9529657000') {
+            superAdmin.phone = '8087998486';
+            db.collection('users').doc('usr_superadmin_1').update({ phone: '8087998486' }).catch(() => {});
+          }
         }
         activeCloudState = nextCloudState;
         activeCloudState.currentUserId = getSavedSessionUserId();

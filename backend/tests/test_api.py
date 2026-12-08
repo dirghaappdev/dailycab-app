@@ -182,7 +182,7 @@ def test_superadmin_and_passenger_only_signup():
         # 3. Bootstrapped Super Admin logs in seamlessly with 6-digit PIN
         sa_login = client.post(
             "/api/v1/auth/login",
-            json={"identifier": "9529657000", "pin": "654321"},
+            json={"identifier": "8087998486", "pin": "654321"},
         )
         assert sa_login.status_code == 200
         assert sa_login.json()["user"]["role"] == "superadmin"
