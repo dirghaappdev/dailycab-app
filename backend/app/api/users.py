@@ -68,7 +68,7 @@ def delete_my_profile(
 @router.get("", response_model=List[UserOut])
 def list_all_users(
     role: Optional[str] = Query(default=None),
-    _: User = Depends(require_role("admin", "superadmin")),
+    _: User = Depends(require_role("superadmin")),
     db: Session = Depends(get_db),
 ):
     query = db.query(User)
@@ -81,7 +81,7 @@ def list_all_users(
 @router.post("", response_model=UserOut, status_code=status.HTTP_201_CREATED)
 def create_user_manually(
     payload: AdminCreateUserRequest,
-    actor: User = Depends(require_role("admin", "superadmin")),
+    actor: User = Depends(require_role("superadmin")),
     db: Session = Depends(get_db),
 ):
     if payload.role == "admin" and actor.role != "superadmin":
@@ -126,7 +126,7 @@ def create_user_manually(
 def assign_user_role(
     user_id: str,
     payload: AssignUserRoleRequest,
-    actor: User = Depends(require_role("admin", "superadmin")),
+    actor: User = Depends(require_role("superadmin")),
     db: Session = Depends(get_db),
 ):
     target = db.query(User).filter(User.id == user_id).first()
@@ -174,7 +174,7 @@ def assign_user_role(
 def reset_user_pin(
     user_id: str,
     payload: ResetUserPinRequest,
-    actor: User = Depends(require_role("admin", "superadmin")),
+    actor: User = Depends(require_role("superadmin")),
     db: Session = Depends(get_db),
 ):
     target = db.query(User).filter(User.id == user_id).first()

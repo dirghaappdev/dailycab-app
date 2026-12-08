@@ -216,6 +216,15 @@ def test_superadmin_and_passenger_only_signup():
         assert assign.status_code == 200
         assert assign.json()["role"] == "vendor"
 
+        # 4b. Regular Admin cannot access Users & Role Management (403)
+        admin_login = client.post("/api/v1/auth/login", json={"identifier": "9529657004", "pin": "123456"})
+        assert admin_login.status_code == 200
+        forbidden_users = client.get(
+            "/api/v1/users",
+            headers={"Authorization": f"Bearer {admin_login.json()['access_token']}"},
+        )
+        assert forbidden_users.status_code == 403
+
         # 5. Super Admin creates a new Admin manually with 6-digit PIN
         adm_create = client.post(
             "/api/v1/users",

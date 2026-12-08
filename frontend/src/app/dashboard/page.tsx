@@ -25,14 +25,17 @@ export default function DashboardPage() {
   const navItems = useMemo(() => {
     if (!user) return [];
     if (user.role === 'superadmin' || user.role === 'admin') {
-      return [
+      const items = [
         { id: 'overview', label: 'Analytics' },
         { id: 'rides', label: 'Post & Rides' },
         { id: 'requests', label: 'Bookings' },
-        { id: 'users', label: 'Users & Roles' },
         { id: 'rules', label: 'Rules & Rates' },
         { id: 'settings', label: 'Settings' },
       ];
+      if (user.role === 'superadmin') {
+        items.splice(3, 0, { id: 'users', label: 'Users & Roles' });
+      }
+      return items;
     }
     if (user.role === 'vendor') {
       return [

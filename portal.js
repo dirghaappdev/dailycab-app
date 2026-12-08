@@ -430,14 +430,17 @@
 
   function getNavItemsForRole(role) {
     if (role === 'admin' || role === 'superadmin') {
-      return [
+      const items = [
         { id: 'overview', label: 'Analytics', icon: 'fa-chart-pie' },
         { id: 'rides', label: 'Post & Rides', icon: 'fa-route' },
         { id: 'requests', label: 'Bookings', icon: 'fa-inbox' },
-        { id: 'users', label: 'Users & Roles', icon: 'fa-users-gear' },
         { id: 'rules', label: 'Rules & Rates', icon: 'fa-sliders' },
         { id: 'settings', label: 'Settings', icon: 'fa-gear' }
       ];
+      if (role === 'superadmin') {
+        items.splice(3, 0, { id: 'users', label: 'Users & Roles', icon: 'fa-users-gear' });
+      }
+      return items;
     }
     if (role === 'vendor') {
       return [
@@ -554,7 +557,7 @@
       if (activeTab === 'overview') main.innerHTML = renderAdminOverviewView(user);
       else if (activeTab === 'rides') main.innerHTML = renderAdminRidesView(user);
       else if (activeTab === 'requests') main.innerHTML = renderAdminRequestsView(user);
-      else if (activeTab === 'users') main.innerHTML = renderAdminUsersView(user);
+      else if (activeTab === 'users' && user.role === 'superadmin') main.innerHTML = renderAdminUsersView(user);
       else if (activeTab === 'rules') main.innerHTML = renderAdminRulesView(user);
     } else if (user.role === 'vendor') {
       if (activeTab === 'shared') main.innerHTML = renderVendorSharedView(user);
@@ -2039,6 +2042,9 @@
   let adminUserRoleFilter = 'all';
 
   function renderAdminUsersView(currentUser) {
+    if (!currentUser || currentUser.role !== 'superadmin') {
+      return renderAdminOverviewView(currentUser);
+    }
     const isSuperAdmin = currentUser.role === 'superadmin';
     const filteredUsers = state.users.filter(u => adminUserRoleFilter === 'all' || u.role === adminUserRoleFilter);
     const rolePillColors = {
@@ -2192,11 +2198,11 @@
   window.handleAdminCreateUser = function (e) {
     e.preventDefault();
     const actor = getCurrentUser();
-    const role = document.getElementById('adm-usr-role').value;
-    if (role === 'admin' && actor.role !== 'superadmin') {
-      showToast('Only Super Admin can create Admin accounts.', 'error');
+    if (!actor || actor.role !== 'superadmin') {
+      showToast('Only Super Admin can manage Users & Roles.', 'error');
       return;
     }
+    const role = document.getElementById('adm-usr-role').value;
     const name = document.getElementById('adm-usr-name').value.trim();
     const phoneInput = document.getElementById('adm-usr-phone');
     const phone = normalizePhone(phoneInput.value);
@@ -2346,6 +2352,8 @@
   };
 
   window.openResetPinModal = function (userId) {
+    const actor = getCurrentUser();
+    if (!actor || actor.role !== 'superadmin') return;
     const target = state.users.find(u => u.id === userId);
     if (!target) return;
     const modalRoot = document.getElementById('modal-root');

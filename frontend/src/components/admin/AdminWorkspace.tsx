@@ -76,7 +76,7 @@ export default function AdminWorkspace({ activeTab }: Props) {
       api.listSeatBookings(token),
       api.listParcels(token),
       api.listVendors(token),
-      api.listUsers(token),
+      isSuperAdmin ? api.listUsers(token) : Promise.resolve([]),
       api.getRules(),
     ]);
     setAnalytics(ana);
@@ -371,7 +371,7 @@ export default function AdminWorkspace({ activeTab }: Props) {
         </div>
       )}
 
-      {activeTab === 'users' && (
+      {activeTab === 'users' && isSuperAdmin && (
         <div className="space-y-6">
           <div>
             <h1 className="text-2xl font-black text-brand-blueDeep">Users &amp; Role Management</h1>
