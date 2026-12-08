@@ -289,7 +289,7 @@
     );
 
     if (!user) {
-      errEl.textContent = 'Account not found. Try one of the Quick Demo buttons on the left.';
+      errEl.textContent = 'Account not found. Check your mobile number/email or create a new account.';
       errEl.classList.remove('hidden');
       return;
     }
@@ -387,9 +387,11 @@
   };
 
   window.handleResetDemo = function () {
+    if (!window.confirm('Clear all rides, bookings, parcels, and extra users to start fresh (Super Admin only)?')) return;
     state = Store.resetDemoState();
     activeTab = '';
-    showToast('Demo data reset to fresh default state.', 'info');
+    closeModal();
+    showToast('Database cleared to fresh state (Super Admin only).', 'info');
     renderApp();
   };
 
@@ -2875,7 +2877,7 @@
       } else if (s.error) {
         lbl.textContent = 'DB Error';
       } else {
-        lbl.textContent = 'Local Demo DB';
+        lbl.textContent = 'Local DB';
       }
     });
   }
@@ -2956,6 +2958,12 @@
           ` : ''}
         </div>
       </form>
+      <div class="mt-4 pt-3 border-t border-blue-100 flex items-center justify-between gap-2 text-[11px] text-slate-600">
+        <span>Have old test data in Firestore?</span>
+        <button type="button" onclick="handleResetDemo()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 text-slate-700 hover:text-rose-700 font-bold">
+          Clear &amp; Start Fresh
+        </button>
+      </div>
     `;
   };
 

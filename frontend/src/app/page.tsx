@@ -172,30 +172,6 @@ export default function AuthPage() {
             <p className="text-slate-600 text-sm sm:text-base leading-relaxed">
               Sign in with your mobile number or email — zero login dropdowns. The backend detects your role and opens your tailored workspace automatically.
             </p>
-
-            <div className="p-4 rounded-2xl bg-white border-2 border-blue-200 shadow-sm space-y-2.5">
-              <div className="flex items-center justify-between text-xs flex-wrap gap-1">
-                <span className="font-bold uppercase tracking-wider text-brand-blue">Quick Demo Accounts</span>
-                <span className="text-slate-500">Demo PIN: <code className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 font-bold">123456</code> • SuperAdmin: <code className="px-1.5 py-0.5 rounded bg-blue-100 text-brand-blueDeep font-bold">654321</code></span>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                <button type="button" onClick={() => fillDemo('9876543210')} className="px-2.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-brand-blue text-xs font-bold">
-                  Passenger
-                </button>
-                <button type="button" onClick={() => fillDemo('9529657000', '654321')} className="px-2.5 py-2 rounded-xl bg-brand-blueDeep hover:bg-brand-blue text-white text-xs font-bold">
-                  SuperAdmin
-                </button>
-                <button type="button" onClick={() => fillDemo('9529657004')} className="px-2.5 py-2 rounded-xl bg-brand-blue hover:bg-brand-blueDark text-white text-xs font-bold">
-                  Admin
-                </button>
-                <button type="button" onClick={() => fillDemo('9123456780')} className="px-2.5 py-2 rounded-xl bg-brand-greenLight hover:bg-lime-200 border border-lime-300 text-lime-900 text-xs font-bold">
-                  Vendor
-                </button>
-                <button type="button" onClick={() => fillDemo('9988776655')} className="px-2.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-xs font-bold">
-                  Helper
-                </button>
-              </div>
-            </div>
           </div>
 
           {/* Auth Card */}
