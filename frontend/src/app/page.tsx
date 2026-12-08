@@ -198,12 +198,8 @@ export default function AuthPage() {
               ) : (
                 <form onSubmit={handleRegister} className="space-y-3.5">
                   <div>
-                    <h2 className="font-bold text-xl text-brand-blueDeep">Create Passenger Account</h2>
-                    <p className="text-xs text-slate-500">All new public signups start as Passenger. Admin assigns partner or staff roles.</p>
-                  </div>
-
-                  <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-[11px] font-semibold text-brand-blueDeep">
-                    Role: Passenger (Default) • Contact Admin to upgrade to Vendor / Helper
+                    <h2 className="font-bold text-xl text-brand-blueDeep">Create Account</h2>
+                    <p className="text-xs text-slate-500">Sign up to book daily rides and highway parcels.</p>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
