@@ -88,6 +88,7 @@
       regForm.classList.remove('hidden');
       btnReg.className = 'py-2.5 rounded-xl text-sm font-bold transition bg-brand-blue text-white shadow-md';
       btnLogin.className = 'py-2.5 rounded-xl text-sm font-bold transition text-slate-600 hover:text-brand-blue';
+      if (typeof detectAndroidDeviceAccount === 'function') detectAndroidDeviceAccount();
     }
   };
 
@@ -2787,6 +2788,72 @@
   window.renderSeatBookingModal = renderSeatBookingModal;
   window.renderParcelBookingModal = renderParcelBookingModal;
 
+  function applyAndroidDeviceAccount(payload, forceOverwrite = false) {
+    if (!payload || typeof payload !== 'object') return;
+    const emailEl = document.getElementById('reg-email');
+    const nameEl = document.getElementById('reg-name');
+    const phoneEl = document.getElementById('reg-phone');
+    const cityEl = document.getElementById('reg-city');
+    const badgeEl = document.getElementById('reg-email-device-badge');
+
+    const cleanEmail = String(payload.email || '').trim().toLowerCase();
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) && emailEl && (forceOverwrite || !emailEl.value.trim())) {
+      emailEl.value = cleanEmail;
+      if (badgeEl) badgeEl.classList.remove('hidden');
+    }
+    if (payload.name && nameEl && (forceOverwrite || !nameEl.value.trim())) {
+      nameEl.value = String(payload.name).trim();
+    }
+    if (payload.phone && phoneEl && (forceOverwrite || !phoneEl.value.trim())) {
+      phoneEl.value = String(payload.phone).trim();
+    }
+    if (payload.city && cityEl && (forceOverwrite || !cityEl.value.trim())) {
+      cityEl.value = String(payload.city).trim();
+    }
+  }
+
+  function detectAndroidDeviceAccount() {
+    if (window.__DAILYCAB_DEVICE_ACCOUNT__) {
+      applyAndroidDeviceAccount(window.__DAILYCAB_DEVICE_ACCOUNT__);
+    }
+
+    const bridges = [window.DailyCabAndroid, window.AndroidBridge];
+    for (const bridge of bridges) {
+      if (!bridge) continue;
+      try {
+        if (typeof bridge.getDeviceAccount === 'function') {
+          const raw = bridge.getDeviceAccount();
+          applyAndroidDeviceAccount(typeof raw === 'string' ? JSON.parse(raw) : raw);
+        } else if (typeof bridge.getSignedInEmail === 'function') {
+          applyAndroidDeviceAccount({ email: bridge.getSignedInEmail() });
+        }
+      } catch (err) {
+        // Ignore bridge access errors in regular browsers
+      }
+    }
+
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const paramEmail = params.get('device_email') || params.get('email');
+      if (paramEmail) {
+        applyAndroidDeviceAccount({
+          email: paramEmail,
+          name: params.get('device_name') || '',
+          phone: params.get('device_phone') || '',
+          city: params.get('device_city') || ''
+        });
+      }
+    } catch (err) {
+      // Ignore URL parse errors
+    }
+  }
+
+  window.DailyCabNativeBridge = {
+    setDeviceAccount: payload => applyAndroidDeviceAccount(payload, true),
+    setDeviceEmail: (email, name) => applyAndroidDeviceAccount({ email, name }, true),
+    detectDeviceAccount: detectAndroidDeviceAccount
+  };
+
   document.addEventListener('DOMContentLoaded', () => {
     const yearEl = document.getElementById('auth-year');
     if (yearEl) yearEl.textContent = new Date().getFullYear();
@@ -2799,6 +2866,7 @@
     }
 
     hydratePinOtpFields(document);
+    detectAndroidDeviceAccount();
     renderApp();
   });
 })(window, document);

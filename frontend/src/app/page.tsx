@@ -23,12 +23,71 @@ export default function AuthPage() {
   const [regEmail, setRegEmail] = useState('');
   const [regCity, setRegCity] = useState('');
   const [regPassword, setRegPassword] = useState('');
+  const [deviceEmailDetected, setDeviceEmailDetected] = useState(false);
 
   useEffect(() => {
     if (!loading && user) {
       router.replace('/dashboard');
     }
   }, [loading, user, router]);
+
+  useEffect(() => {
+    const applyDeviceAccount = (payload: { email?: string; name?: string; phone?: string; city?: string } | null | undefined) => {
+      if (!payload || typeof payload !== 'object') return;
+      const cleanEmail = String(payload.email || '').trim().toLowerCase();
+      if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        setRegEmail((prev) => prev || cleanEmail);
+        setDeviceEmailDetected(true);
+      }
+      if (payload.name) {
+        const cleanName = String(payload.name).trim();
+        setRegName((prev) => prev || cleanName);
+      }
+      if (payload.phone) {
+        const cleanPhone = String(payload.phone).trim();
+        setRegPhone((prev) => prev || cleanPhone);
+      }
+      if (payload.city) {
+        const cleanCity = String(payload.city).trim();
+        setRegCity((prev) => prev || cleanCity);
+      }
+    };
+
+    const win = window as unknown as Record<string, unknown>;
+    win.DailyCabNativeBridge = {
+      setDeviceAccount: applyDeviceAccount,
+      setDeviceEmail: (email: string, name?: string) => applyDeviceAccount({ email, name }),
+    };
+
+    const candidates = [win.DailyCabAndroid, win.AndroidBridge] as Array<{
+      getDeviceAccount?: () => unknown;
+      getSignedInEmail?: () => string;
+    } | undefined>;
+    for (const bridge of candidates) {
+      if (!bridge) continue;
+      try {
+        if (typeof bridge.getDeviceAccount === 'function') {
+          const raw = bridge.getDeviceAccount();
+          applyDeviceAccount(typeof raw === 'string' ? JSON.parse(raw) : (raw as { email?: string }));
+        } else if (typeof bridge.getSignedInEmail === 'function') {
+          applyDeviceAccount({ email: bridge.getSignedInEmail() });
+        }
+      } catch {
+        // Ignore bridge read failures when running outside Android WebView
+      }
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const paramEmail = params.get('device_email') || params.get('email');
+    if (paramEmail) {
+      applyDeviceAccount({
+        email: paramEmail,
+        name: params.get('device_name') || undefined,
+        phone: params.get('device_phone') || undefined,
+        city: params.get('device_city') || undefined,
+      });
+    }
+  }, []);
 
   const fillDemo = (demoId: string, demoPin = '123456') => {
     setMode('login');
@@ -173,6 +232,7 @@ export default function AuthPage() {
                     <label className="block text-xs font-semibold text-slate-700 mb-1">Mobile Number or Email</label>
                     <input
                       type="text"
+                      autoComplete="username"
                       required
                       value={identifier}
                       onChange={(e) => setIdentifier(e.target.value)}
@@ -206,16 +266,35 @@ export default function AuthPage() {
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <input type="text" required value={regName} onChange={(e) => setRegName(e.target.value)} placeholder="Full Name"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
-                    <input type="tel" required value={regPhone} onChange={(e) => setRegPhone(e.target.value)} placeholder="Mobile Number"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
+                      <input type="text" autoComplete="name" required value={regName} onChange={(e) => setRegName(e.target.value)} placeholder="Full Name"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Mobile Number</label>
+                      <input type="tel" autoComplete="tel" inputMode="tel" required value={regPhone} onChange={(e) => setRegPhone(e.target.value)} placeholder="Mobile Number"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+                    </div>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <input type="email" required value={regEmail} onChange={(e) => setRegEmail(e.target.value)} placeholder="Email Address"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
-                    <input type="text" required value={regCity} onChange={(e) => setRegCity(e.target.value)} placeholder="City"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="block text-xs font-semibold text-slate-700">Email Address</label>
+                        {deviceEmailDetected && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">
+                            Android Device
+                          </span>
+                        )}
+                      </div>
+                      <input type="email" autoComplete="email" inputMode="email" required value={regEmail} onChange={(e) => setRegEmail(e.target.value)} placeholder="Email Address"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Home City</label>
+                      <input type="text" autoComplete="address-level2" required value={regCity} onChange={(e) => setRegCity(e.target.value)} placeholder="City"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+                    </div>
                   </div>
 
                   <div>
