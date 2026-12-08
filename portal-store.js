@@ -429,30 +429,333 @@
     };
   }
 
+  const SESSION_USER_KEY = 'dailycab_session_user_id';
+  const FIREBASE_OVERRIDE_KEY = 'dailycab_firebase_config_override';
+
+  let firestoreDb = null;
+  let initialCloudHydrated = false;
+  let activeCloudState = null;
+  let cloudUnsubscribers = [];
+  let onCloudChangeCallback = null;
+  let cloudStatus = {
+    mode: 'local',
+    connected: false,
+    connecting: false,
+    projectId: '',
+    error: '',
+    hasOverride: false
+  };
+
+  let cloudSnapshot = {
+    users: {},
+    rides: {},
+    seatBookings: {},
+    parcelBookings: {},
+    backendConfig: ''
+  };
+
+  function cleanForFirestore(obj) {
+    return JSON.parse(JSON.stringify(obj));
+  }
+
+  function getFirebaseConfig() {
+    const fileCfg = window.DAILYCAB_FIREBASE_CONFIG;
+    if (fileCfg && fileCfg.apiKey && fileCfg.projectId) {
+      return { config: fileCfg, hasOverride: false };
+    }
+    try {
+      const raw = localStorage.getItem(FIREBASE_OVERRIDE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.apiKey && parsed.projectId) {
+          return { config: parsed, hasOverride: true };
+        }
+      }
+    } catch (e) {
+      // Ignore malformed override JSON
+    }
+    return { config: null, hasOverride: false };
+  }
+
+  function getSavedSessionUserId() {
+    try {
+      return localStorage.getItem(SESSION_USER_KEY) || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function saveSessionUserId(userId) {
+    try {
+      if (userId) localStorage.setItem(SESSION_USER_KEY, userId);
+      else localStorage.removeItem(SESSION_USER_KEY);
+    } catch (e) {
+      // Ignore storage failures
+    }
+  }
+
   function loadState() {
+    if (activeCloudState) {
+      activeCloudState.currentUserId = getSavedSessionUserId();
+      return activeCloudState;
+    }
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) {
         const seed = createSeedState();
-        saveState(seed);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
         return seed;
       }
-      return JSON.parse(raw);
+      const parsed = JSON.parse(raw);
+      const sessionUid = getSavedSessionUserId();
+      if (sessionUid && !parsed.currentUserId) {
+        parsed.currentUserId = sessionUid;
+      }
+      return parsed;
     } catch (e) {
       const seed = createSeedState();
-      saveState(seed);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
       return seed;
     }
   }
 
+  function rebuildCloudSnapshot(state) {
+    const snap = {
+      users: {},
+      rides: {},
+      seatBookings: {},
+      parcelBookings: {},
+      backendConfig: JSON.stringify(cleanForFirestore(state.backendConfig || {}))
+    };
+    ['users', 'rides', 'seatBookings', 'parcelBookings'].forEach(col => {
+      (state[col] || []).forEach(item => {
+        if (item && item.id) {
+          snap[col][item.id] = JSON.stringify(cleanForFirestore(item));
+        }
+      });
+    });
+    cloudSnapshot = snap;
+  }
+
+  async function commitFirestoreDiff(nextState, replaceAll = false) {
+    if (!firestoreDb || (!initialCloudHydrated && !replaceAll)) return;
+    try {
+      const ops = [];
+      const collections = ['users', 'rides', 'seatBookings', 'parcelBookings'];
+
+      collections.forEach(col => {
+        const nextMap = {};
+        (nextState[col] || []).forEach(item => {
+          if (!item || !item.id) return;
+          const cleaned = cleanForFirestore(item);
+          const serialized = JSON.stringify(cleaned);
+          nextMap[item.id] = serialized;
+          if (replaceAll || cloudSnapshot[col][item.id] !== serialized) {
+            ops.push({ type: 'set', ref: firestoreDb.collection(col).doc(item.id), data: cleaned });
+          }
+        });
+
+        Object.keys(cloudSnapshot[col]).forEach(oldId => {
+          if (!nextMap[oldId]) {
+            ops.push({ type: 'delete', ref: firestoreDb.collection(col).doc(oldId) });
+          }
+        });
+        cloudSnapshot[col] = nextMap;
+      });
+
+      const cfgCleaned = cleanForFirestore(nextState.backendConfig || {});
+      const cfgSerialized = JSON.stringify(cfgCleaned);
+      if (replaceAll || cloudSnapshot.backendConfig !== cfgSerialized) {
+        ops.push({ type: 'set', ref: firestoreDb.collection('config').doc('backendConfig'), data: cfgCleaned });
+        cloudSnapshot.backendConfig = cfgSerialized;
+      }
+
+      for (let i = 0; i < ops.length; i += 400) {
+        const batch = firestoreDb.batch();
+        ops.slice(i, i + 400).forEach(op => {
+          if (op.type === 'set') batch.set(op.ref, op.data);
+          else batch.delete(op.ref);
+        });
+        await batch.commit();
+      }
+      cloudStatus.error = '';
+    } catch (err) {
+      cloudStatus.error = err && err.message ? err.message : 'Firestore write failed';
+      if (typeof onCloudChangeCallback === 'function') {
+        onCloudChangeCallback(activeCloudState || nextState, getCloudStatus());
+      }
+    }
+  }
+
   function saveState(state) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    saveSessionUserId(state ? state.currentUserId : null);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (e) {
+      // Ignore quota errors
+    }
+    if (firestoreDb && initialCloudHydrated) {
+      activeCloudState = state;
+      commitFirestoreDiff(state, false);
+    }
   }
 
   function resetDemoState() {
     const seed = createSeedState();
-    saveState(seed);
+    saveSessionUserId(null);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
+    } catch (e) {
+      // Ignore quota errors
+    }
+    if (firestoreDb && initialCloudHydrated) {
+      activeCloudState = seed;
+      commitFirestoreDiff(seed, true);
+    }
     return seed;
+  }
+
+  async function initCloudSync(onChange) {
+    if (typeof onChange === 'function') {
+      onCloudChangeCallback = onChange;
+    }
+
+    cloudUnsubscribers.forEach(unsub => {
+      try { unsub(); } catch (e) {}
+    });
+    cloudUnsubscribers = [];
+    initialCloudHydrated = false;
+    firestoreDb = null;
+
+    const { config, hasOverride } = getFirebaseConfig();
+    if (!config || !window.firebase || typeof window.firebase.firestore !== 'function') {
+      cloudStatus = {
+        mode: 'local',
+        connected: false,
+        connecting: false,
+        projectId: config ? config.projectId : '',
+        error: config && !window.firebase ? 'Firebase SDK failed to load.' : '',
+        hasOverride
+      };
+      if (onCloudChangeCallback) onCloudChangeCallback(loadState(), getCloudStatus());
+      return getCloudStatus();
+    }
+
+    cloudStatus = {
+      mode: 'firestore',
+      connected: false,
+      connecting: true,
+      projectId: config.projectId,
+      error: '',
+      hasOverride
+    };
+    if (onCloudChangeCallback) onCloudChangeCallback(loadState(), getCloudStatus());
+
+    try {
+      const existingApp = window.firebase.apps.find(a => a.name === 'dailycab-cloud');
+      if (existingApp) {
+        await existingApp.delete();
+      }
+      const app = window.firebase.initializeApp(config, 'dailycab-cloud');
+      const db = window.firebase.firestore(app);
+      firestoreDb = db;
+
+      const [userProbe, cfgProbe] = await Promise.all([
+        db.collection('users').limit(1).get(),
+        db.collection('config').doc('backendConfig').get()
+      ]);
+
+      if (userProbe.empty && !cfgProbe.exists) {
+        const seed = createSeedState();
+        cloudSnapshot = { users: {}, rides: {}, seatBookings: {}, parcelBookings: {}, backendConfig: '' };
+        await commitFirestoreDiff(seed, true);
+      }
+
+      const nextCloudState = createSeedState();
+      nextCloudState.currentUserId = getSavedSessionUserId();
+
+      const pending = { users: true, rides: true, seatBookings: true, parcelBookings: true, config: true };
+      const maybeEmit = key => {
+        delete pending[key];
+        if (Object.keys(pending).length === 0) {
+          initialCloudHydrated = true;
+          cloudStatus = {
+            mode: 'firestore',
+            connected: true,
+            connecting: false,
+            projectId: config.projectId,
+            error: '',
+            hasOverride
+          };
+        }
+        activeCloudState = nextCloudState;
+        activeCloudState.currentUserId = getSavedSessionUserId();
+        rebuildCloudSnapshot(activeCloudState);
+        if (initialCloudHydrated && onCloudChangeCallback) {
+          onCloudChangeCallback(activeCloudState, getCloudStatus());
+        }
+      };
+
+      const onError = err => {
+        cloudStatus = {
+          mode: 'firestore',
+          connected: false,
+          connecting: false,
+          projectId: config.projectId,
+          error: err && err.message ? err.message : 'Firestore permission or network error.',
+          hasOverride
+        };
+        if (onCloudChangeCallback) onCloudChangeCallback(loadState(), getCloudStatus());
+      };
+
+      ['users', 'rides', 'seatBookings', 'parcelBookings'].forEach(col => {
+        const unsub = db.collection(col).onSnapshot(snapshot => {
+          const items = [];
+          snapshot.forEach(doc => items.push({ id: doc.id, ...doc.data() }));
+          nextCloudState[col] = items;
+          maybeEmit(col);
+        }, onError);
+        cloudUnsubscribers.push(unsub);
+      });
+
+      const unsubCfg = db.collection('config').doc('backendConfig').onSnapshot(doc => {
+        if (doc.exists && doc.data()) {
+          nextCloudState.backendConfig = doc.data();
+        }
+        maybeEmit('config');
+      }, onError);
+      cloudUnsubscribers.push(unsubCfg);
+    } catch (err) {
+      firestoreDb = null;
+      initialCloudHydrated = false;
+      cloudStatus = {
+        mode: 'local',
+        connected: false,
+        connecting: false,
+        projectId: config.projectId,
+        error: err && err.message ? err.message : 'Unable to connect to Firestore.',
+        hasOverride
+      };
+      if (onCloudChangeCallback) onCloudChangeCallback(loadState(), getCloudStatus());
+    }
+    return getCloudStatus();
+  }
+
+  function getCloudStatus() {
+    return { ...cloudStatus };
+  }
+
+  function setFirebaseConfigOverride(configObj) {
+    if (!configObj || !configObj.apiKey || !configObj.projectId) {
+      throw new Error('Firebase config must include at least apiKey and projectId.');
+    }
+    localStorage.setItem(FIREBASE_OVERRIDE_KEY, JSON.stringify(configObj));
+    return initCloudSync(onCloudChangeCallback);
+  }
+
+  function clearFirebaseConfigOverride() {
+    localStorage.removeItem(FIREBASE_OVERRIDE_KEY);
+    return initCloudSync(onCloudChangeCallback);
   }
 
   function generateId(prefix) {
@@ -528,6 +831,10 @@
     loadState,
     saveState,
     resetDemoState,
+    initCloudSync,
+    getCloudStatus,
+    setFirebaseConfigOverride,
+    clearFirebaseConfigOverride,
     generateId,
     getRideStats,
     calculateParcelPriceRange,

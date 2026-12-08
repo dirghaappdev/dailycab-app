@@ -2854,6 +2854,143 @@
     detectDeviceAccount: detectAndroidDeviceAccount
   };
 
+  function updateCloudStatusBadge(status) {
+    const s = status || (Store.getCloudStatus ? Store.getCloudStatus() : { mode: 'local', connected: false });
+    document.querySelectorAll('[data-cloud-dot]').forEach(dot => {
+      if (s.connected) {
+        dot.className = 'w-2 h-2 rounded-full bg-brand-green';
+      } else if (s.connecting) {
+        dot.className = 'w-2 h-2 rounded-full bg-sky-300 animate-pulse';
+      } else if (s.error) {
+        dot.className = 'w-2 h-2 rounded-full bg-rose-400';
+      } else {
+        dot.className = 'w-2 h-2 rounded-full bg-amber-300';
+      }
+    });
+    document.querySelectorAll('[data-cloud-label]').forEach(lbl => {
+      if (s.connected) {
+        lbl.textContent = 'Firebase Live';
+      } else if (s.connecting) {
+        lbl.textContent = 'Connecting DB...';
+      } else if (s.error) {
+        lbl.textContent = 'DB Error';
+      } else {
+        lbl.textContent = 'Local Demo DB';
+      }
+    });
+  }
+
+  function extractFirebaseConfig(rawText) {
+    const text = String(rawText || '').trim();
+    if (!text) return null;
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed && parsed.apiKey && parsed.projectId) return parsed;
+    } catch (e) {
+      // Fallback: parse Firebase Console JS object literal syntax
+    }
+    const keys = ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId'];
+    const result = {};
+    keys.forEach(k => {
+      const re = new RegExp(`["']?${k}["']?\\s*:\\s*["']([^"']+)["']`);
+      const m = text.match(re);
+      if (m && m[1]) result[k] = m[1].trim();
+    });
+    return (result.apiKey && result.projectId) ? result : null;
+  }
+
+  window.openFirebaseSetupModal = function () {
+    const status = Store.getCloudStatus ? Store.getCloudStatus() : { mode: 'local', connected: false };
+    const modalRoot = document.getElementById('modal-root');
+    const modalCard = document.getElementById('modal-card');
+    modalRoot.classList.remove('hidden');
+    modalRoot.classList.add('flex');
+
+    modalCard.innerHTML = `
+      <div class="flex items-start justify-between gap-2 mb-4">
+        <div>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-brand-blue">Permanent Cloud Storage</span>
+          <h3 class="font-display font-bold text-xl text-brand-blueDeep">Firebase Cloud Firestore</h3>
+        </div>
+        <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-blue-50 text-brand-blueDeep flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <div class="p-3.5 rounded-2xl border mb-4 text-xs ${
+        status.connected
+          ? 'bg-emerald-50 border-emerald-300 text-lime-900'
+          : status.error
+          ? 'bg-rose-50 border-rose-300 text-rose-800'
+          : 'bg-blue-50 border-blue-200 text-brand-blueDeep'
+      }">
+        ${
+          status.connected
+            ? `<strong>Connected Live</strong> to Firestore project <code>${escapeHtml(status.projectId)}</code>. All users, rides, bookings, and parcels sync permanently across devices.`
+            : status.error
+            ? `<strong>Connection Issue (${escapeHtml(status.projectId || 'Firebase')}):</strong> ${escapeHtml(status.error)}`
+            : `Currently running on <strong>Local Browser Storage</strong>. Paste your Firebase <code>firebaseConfig</code> below to switch this browser to permanent Cloud Firestore immediately (or commit it in <code>firebase-config.js</code> for all users).`
+        }
+      </div>
+
+      <form onsubmit="handleConnectFirebase(event)" class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Paste <code>firebaseConfig</code> (JSON or JS snippet from Firebase Console)</label>
+          <textarea id="fb-config-input" rows="6" placeholder='{
+  apiKey: "AIza...",
+  authDomain: "your-app.firebaseapp.com",
+  projectId: "your-app",
+  storageBucket: "your-app.firebasestorage.app",
+  messagingSenderId: "1234567890",
+  appId: "1:1234567890:web:abc"
+}' class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-xs font-mono text-slate-900"></textarea>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="submit" class="flex-1 py-3 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider">
+            Connect Cloud Firestore
+          </button>
+          ${status.hasOverride ? `
+            <button type="button" onclick="handleDisconnectFirebaseOverride()" class="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-bold text-xs">
+              Disconnect
+            </button>
+          ` : ''}
+        </div>
+      </form>
+    `;
+  };
+
+  window.handleConnectFirebase = async function (e) {
+    e.preventDefault();
+    const raw = document.getElementById('fb-config-input')?.value || '';
+    const parsed = extractFirebaseConfig(raw);
+    if (!parsed) {
+      showToast('Could not find apiKey and projectId in pasted Firebase config.', 'error');
+      return;
+    }
+    closeModal();
+    showToast(`Connecting to Firebase (${parsed.projectId})...`, 'info');
+    try {
+      await Store.setFirebaseConfigOverride(parsed);
+      const st = Store.getCloudStatus();
+      if (st.connected) {
+        showToast(`Connected live to Cloud Firestore (${st.projectId})!`, 'success');
+      } else if (st.error) {
+        showToast(`Firebase error: ${st.error}`, 'error');
+      }
+    } catch (err) {
+      showToast(err && err.message ? err.message : 'Failed to connect Firebase.', 'error');
+    }
+  };
+
+  window.handleDisconnectFirebaseOverride = async function () {
+    closeModal();
+    await Store.clearFirebaseConfigOverride();
+    state = Store.loadState();
+    updateCloudStatusBadge(Store.getCloudStatus());
+    showToast('Switched back to default database config.', 'info');
+    renderApp();
+  };
+
   document.addEventListener('DOMContentLoaded', () => {
     const yearEl = document.getElementById('auth-year');
     if (yearEl) yearEl.textContent = new Date().getFullYear();
@@ -2868,5 +3005,20 @@
     hydratePinOtpFields(document);
     detectAndroidDeviceAccount();
     renderApp();
+    updateCloudStatusBadge(Store.getCloudStatus ? Store.getCloudStatus() : null);
+
+    if (Store.initCloudSync) {
+      Store.initCloudSync((cloudState, status) => {
+        state = cloudState;
+        updateCloudStatusBadge(status);
+
+        const activeTag = document.activeElement ? document.activeElement.tagName : '';
+        const modalOpen = modalRoot && !modalRoot.classList.contains('hidden');
+        const editingInsideApp = getCurrentUser() && ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeTag);
+        if (!modalOpen && !editingInsideApp) {
+          renderApp();
+        }
+      });
+    }
   });
 })(window, document);

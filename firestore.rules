@@ -1,0 +1,30 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Baseline collections synced by DailyCab Web Portal:
+    // - users/{userId}
+    // - rides/{rideId}
+    // - seatBookings/{bookingId}
+    // - parcelBookings/{parcelId}
+    // - config/backendConfig
+    //
+    // Note: Start in Firebase Test Mode during setup, or use Firebase Authentication
+    // + custom role claims / App Check before opening to public internet traffic.
+    match /users/{userId} {
+      allow read, write: if true;
+    }
+    match /rides/{rideId} {
+      allow read, write: if true;
+    }
+    match /seatBookings/{bookingId} {
+      allow read, write: if true;
+    }
+    match /parcelBookings/{parcelId} {
+      allow read, write: if true;
+    }
+    match /config/{docId} {
+      allow read, write: if true;
+    }
+  }
+}
