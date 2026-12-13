@@ -34,25 +34,26 @@ async function dispatchSms(cleanPhone: string, otp: string): Promise<{ delivered
   const twilioFrom = Deno.env.get("TWILIO_FROM");
 
   if (fast2smsKey) {
-    const route = Deno.env.get("FAST2SMS_ROUTE") || "otp";
+    const messageId = Deno.env.get("FAST2SMS_MESSAGE_ID") || "";
+    const route = Deno.env.get("FAST2SMS_ROUTE") || (messageId ? "dlt" : "q");
     const payload: Record<string, string> =
       route === "dlt"
         ? {
             route: "dlt",
             sender_id: Deno.env.get("FAST2SMS_SENDER_ID") || "DLYCAB",
-            message: Deno.env.get("FAST2SMS_MESSAGE_ID") || "",
+            message: messageId,
             variables_values: otp,
             numbers: cleanPhone,
           }
-        : route === "q"
+        : route === "otp"
         ? {
-            route: "q",
-            message: `Your DailyCab verification OTP is ${otp}. Valid for 5 minutes.`,
+            route: "otp",
+            variables_values: otp,
             numbers: cleanPhone,
           }
         : {
-            route: "otp",
-            variables_values: otp,
+            route: "q",
+            message: `Your DailyCab verification OTP is ${otp}. Valid for 5 minutes.`,
             numbers: cleanPhone,
           };
 
