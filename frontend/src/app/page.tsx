@@ -299,118 +299,159 @@ export default function AuthPage() {
                   </button>
                 </form>
               ) : (
-                <form onSubmit={handleRegister} className="space-y-3.5">
-                  <div>
-                    <h2 className="font-bold text-xl text-brand-blueDeep">Create Account</h2>
-                    <p className="text-xs text-slate-500">Sign up to book daily rides and highway parcels.</p>
+                <div className="space-y-4">
+                  <div className="flex items-start justify-between gap-3 flex-wrap">
+                    <div>
+                      <h2 className="font-bold text-xl text-brand-blueDeep">Create Account</h2>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        {verifiedToken
+                          ? 'Step 2: Complete your details & create your 6-digit PIN.'
+                          : 'Step 1: Verify your 10-digit mobile number with OTP.'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold">
+                      <span className={`px-2.5 py-1 rounded-full ${
+                        verifiedToken ? 'bg-emerald-100 text-emerald-800' : 'bg-brand-blue text-white'
+                      }`}>
+                        {verifiedToken ? '1. Verified ✓' : '1. Mobile OTP'}
+                      </span>
+                      <span className="text-slate-400">›</span>
+                      <span className={`px-2.5 py-1 rounded-full ${
+                        verifiedToken ? 'bg-brand-blue text-white' : 'bg-slate-100 text-slate-500'
+                      }`}>
+                        2. Details
+                      </span>
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
-                      <input type="text" autoComplete="name" required value={regName} onChange={(e) => setRegName(e.target.value)} placeholder="Full Name"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
-                    </div>
-                    <div>
-                      <div className="flex items-center justify-between gap-2 mb-1">
-                        <label className="block text-xs font-semibold text-slate-700">Mobile Number</label>
-                        {verifiedToken && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">
-                            Verified ✓
-                          </span>
-                        )}
+                  {!verifiedToken ? (
+                    <div className="space-y-3.5">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Mobile Number</label>
+                        <div className="flex items-center gap-2">
+                          <div className="flex items-center flex-1 min-w-0 rounded-xl bg-slate-50 border border-blue-200 overflow-hidden focus-within:border-brand-blue">
+                            <span className="px-3 py-2.5 text-xs font-bold text-slate-500 bg-slate-100 border-r border-blue-100 select-none">+91</span>
+                            <input
+                              type="tel"
+                              autoComplete="tel-national"
+                              inputMode="numeric"
+                              pattern="\d{10}"
+                              minLength={10}
+                              maxLength={10}
+                              required
+                              value={regPhone}
+                              onChange={(e) => {
+                                const clean = e.target.value.replace(/\D/g, '').slice(0, 10);
+                                setRegPhone(clean);
+                                if (verifiedToken) setVerifiedToken('');
+                                if (otpPanelOpen) setOtpPanelOpen(false);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleSendOtp();
+                                }
+                              }}
+                              placeholder="10-digit mobile number"
+                              className="flex-1 min-w-0 px-3 py-2.5 bg-transparent text-sm text-slate-900 outline-none"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            disabled={otpSending || otpCooldown > 0}
+                            onClick={handleSendOtp}
+                            className="shrink-0 px-3.5 py-2.5 rounded-xl bg-brand-blue hover:bg-brand-blueDark text-white text-xs font-bold transition disabled:opacity-60"
+                          >
+                            {otpCooldown > 0 ? `Resend (${otpCooldown}s)` : otpSending ? 'Sending...' : 'Send OTP'}
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="tel"
-                          autoComplete="tel-national"
-                          inputMode="numeric"
-                          pattern="\d{10}"
-                          minLength={10}
-                          maxLength={10}
-                          required
-                          value={regPhone}
-                          onChange={(e) => {
-                            const clean = e.target.value.replace(/\D/g, '').slice(0, 10);
-                            setRegPhone(clean);
-                            if (verifiedToken) setVerifiedToken('');
-                            if (otpPanelOpen) setOtpPanelOpen(false);
+
+                      {otpPanelOpen && (
+                        <div className="p-3.5 rounded-2xl bg-blue-50/80 border border-blue-200 space-y-3">
+                          <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
+                            <span className="font-bold text-brand-blueDeep">Enter 6-Digit Mobile OTP</span>
+                            {regOtpHint && <span className="font-semibold text-brand-blue">{regOtpHint}</span>}
+                          </div>
+                          <PinOtpInput value={regOtpCode} onChange={setRegOtpCode} compact autoFocus ariaLabelPrefix="Mobile OTP digit" />
+                          <button
+                            type="button"
+                            disabled={submitting}
+                            onClick={handleVerifyOtp}
+                            className="w-full py-2.5 rounded-xl bg-brand-green hover:bg-brand-greenDark text-brand-blueDeep hover:text-white text-xs font-black uppercase tracking-wider transition disabled:opacity-60"
+                          >
+                            {submitting ? 'Verifying...' : 'Verify & Continue →'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <form onSubmit={handleRegister} className="space-y-3.5">
+                      <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2 text-xs font-bold text-emerald-900">
+                          <span>+91 {regPhone}</span>
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px]">Verified ✓</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setVerifiedToken('');
+                            setOtpPanelOpen(false);
+                            setRegOtpCode('');
+                            setOtpCooldown(0);
+                            setError('');
                           }}
-                          placeholder="10-digit mobile"
-                          className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900"
-                        />
-                        <button
-                          type="button"
-                          disabled={otpSending || otpCooldown > 0 || Boolean(verifiedToken)}
-                          onClick={handleSendOtp}
-                          className={`shrink-0 px-3 py-2.5 rounded-xl text-xs font-bold transition ${
-                            verifiedToken
-                              ? 'bg-emerald-100 border border-emerald-300 text-emerald-900'
-                              : 'bg-brand-blue hover:bg-brand-blueDark text-white disabled:opacity-60'
-                          }`}
+                          className="text-xs font-bold text-brand-blue hover:underline"
                         >
-                          {verifiedToken ? 'Verified' : otpCooldown > 0 ? `Resend (${otpCooldown}s)` : otpSending ? 'Sending...' : 'Send OTP'}
+                          Change Number
                         </button>
                       </div>
-                    </div>
-                  </div>
 
-                  {otpPanelOpen && !verifiedToken && (
-                    <div className="p-3.5 rounded-2xl bg-blue-50/80 border border-blue-200 space-y-2.5">
-                      <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
-                        <span className="font-bold text-brand-blueDeep">Enter 6-Digit Mobile OTP</span>
-                        {regOtpHint && <span className="font-semibold text-brand-blue">{regOtpHint}</span>}
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
+                        <input type="text" autoComplete="name" required value={regName} onChange={(e) => setRegName(e.target.value)} placeholder="Full Name"
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
                       </div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <PinOtpInput value={regOtpCode} onChange={setRegOtpCode} compact autoFocus ariaLabelPrefix="Mobile OTP digit" />
-                        <button
-                          type="button"
-                          disabled={submitting}
-                          onClick={handleVerifyOtp}
-                          className="px-3.5 py-2.5 rounded-xl bg-brand-green hover:bg-brand-greenDark text-brand-blueDeep hover:text-white text-xs font-black uppercase tracking-wider transition"
-                        >
-                          Verify OTP
-                        </button>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <label className="block text-xs font-semibold text-slate-700">Email Address</label>
+                            {deviceEmailDetected && (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">
+                                Android Device
+                              </span>
+                            )}
+                          </div>
+                          <input type="email" autoComplete="email" inputMode="email" required value={regEmail} onChange={(e) => setRegEmail(e.target.value)} placeholder="Email Address"
+                            className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">Home City</label>
+                          <input type="text" autoComplete="address-level2" required value={regCity} onChange={(e) => setRegCity(e.target.value)} placeholder="City"
+                            className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+                        </div>
                       </div>
-                    </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1.5">Create 6-Digit PIN</label>
+                        <PinOtpInput value={regPassword} onChange={setRegPassword} ariaLabelPrefix="Create PIN digit" />
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={submitting}
+                        className="w-full py-3.5 rounded-xl btn-bio-electric font-bold text-sm uppercase tracking-wider disabled:opacity-60"
+                      >
+                        {submitting ? 'Creating Account...' : 'Create Account & Continue'}
+                      </button>
+                    </form>
                   )}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <div className="flex items-center justify-between gap-2 mb-1">
-                        <label className="block text-xs font-semibold text-slate-700">Email Address</label>
-                        {deviceEmailDetected && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">
-                            Android Device
-                          </span>
-                        )}
-                      </div>
-                      <input type="email" autoComplete="email" inputMode="email" required value={regEmail} onChange={(e) => setRegEmail(e.target.value)} placeholder="Email Address"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Home City</label>
-                      <input type="text" autoComplete="address-level2" required value={regCity} onChange={(e) => setRegCity(e.target.value)} placeholder="City"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">Create 6-Digit PIN</label>
-                    <PinOtpInput value={regPassword} onChange={setRegPassword} ariaLabelPrefix="Create PIN digit" />
-                  </div>
 
                   {error && (
                     <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">{error}</div>
                   )}
-
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="w-full py-3.5 rounded-xl btn-bio-electric font-bold text-sm uppercase tracking-wider disabled:opacity-60"
-                  >
-                    {submitting ? 'Creating Account...' : 'Create Account & Continue'}
-                  </button>
-                </form>
+                </div>
               )}
             </div>
           </div>

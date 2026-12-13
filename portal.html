@@ -287,19 +287,22 @@
               </p>
             </form>
 
-            <!-- PASSENGER-ONLY PUBLIC REGISTRATION FORM -->
-            <form id="register-form" onsubmit="handleRegister(event)" class="space-y-3.5 hidden">
-              <div>
-                <h2 class="font-display font-bold text-xl text-brand-blueDeep">Create Account</h2>
-                <p class="text-xs text-slate-600 mt-0.5">Sign up to book daily rides and highway parcels.</p>
+            <!-- PASSENGER-ONLY PUBLIC REGISTRATION (2-STEP FLOW) -->
+            <div id="register-form" class="space-y-4 hidden">
+              <div class="flex items-start justify-between gap-3 flex-wrap">
+                <div>
+                  <h2 class="font-display font-bold text-xl text-brand-blueDeep">Create Account</h2>
+                  <p id="reg-step-subtitle" class="text-xs text-slate-600 mt-0.5">Step 1: Verify your 10-digit mobile number with OTP.</p>
+                </div>
+                <div class="flex items-center gap-1.5 text-[11px] font-bold">
+                  <span id="reg-step-pill-1" class="px-2.5 py-1 rounded-full bg-brand-blue text-white">1. Mobile OTP</span>
+                  <i class="fa-solid fa-chevron-right text-[9px] text-slate-400"></i>
+                  <span id="reg-step-pill-2" class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-500">2. Details</span>
+                </div>
               </div>
 
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
-                  <input id="reg-name" type="text" autocomplete="name" required placeholder="e.g. Rohan Deshmukh"
-                    class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 placeholder-slate-400">
-                </div>
+              <!-- STEP 1: MOBILE NUMBER & OTP VERIFICATION -->
+              <div id="reg-step-1" class="space-y-3.5">
                 <div>
                   <div class="flex items-center justify-between gap-2 mb-1">
                     <label class="block text-xs font-semibold text-slate-700">Mobile Number</label>
@@ -308,65 +311,90 @@
                     </span>
                   </div>
                   <div class="flex items-center gap-2">
-                    <input id="reg-phone" type="tel" autocomplete="tel-national" inputmode="numeric" pattern="[0-9]{10}" minlength="10" maxlength="10"
-                      oninput="handleRegPhoneInput(this)" required placeholder="10-digit mobile"
-                      title="Enter a valid 10-digit mobile number"
-                      class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 placeholder-slate-400">
+                    <div class="flex items-center flex-1 min-w-0 rounded-xl bg-slate-50 border border-blue-200 overflow-hidden focus-within:border-brand-blue">
+                      <span class="px-3 py-2.5 text-xs font-bold text-slate-500 bg-slate-100 border-r border-blue-100 select-none">+91</span>
+                      <input id="reg-phone" type="tel" autocomplete="tel-national" inputmode="numeric" pattern="[0-9]{10}" minlength="10" maxlength="10"
+                        oninput="handleRegPhoneInput(this)"
+                        onkeydown="if(event.key==='Enter'){event.preventDefault();handleSendMobileOtp();}"
+                        placeholder="10-digit mobile number"
+                        title="Enter a valid 10-digit mobile number"
+                        class="flex-1 min-w-0 px-3 py-2.5 bg-transparent text-sm text-slate-900 placeholder-slate-400 outline-none">
+                    </div>
                     <button id="reg-send-otp-btn" type="button" onclick="handleSendMobileOtp()"
-                      class="shrink-0 px-3 py-2.5 rounded-xl bg-brand-blue hover:bg-brand-blueDark text-white text-xs font-bold transition">
+                      class="shrink-0 px-3.5 py-2.5 rounded-xl bg-brand-blue hover:bg-brand-blueDark text-white text-xs font-bold transition">
                       Send OTP
                     </button>
                   </div>
                 </div>
-              </div>
 
-              <!-- Mobile Number OTP Verification Box -->
-              <div id="reg-otp-panel" class="hidden p-3.5 rounded-2xl bg-blue-50/80 border border-blue-200 space-y-2.5">
-                <div class="flex items-center justify-between gap-2 flex-wrap">
-                  <span class="text-xs font-bold text-brand-blueDeep">
-                    <i class="fa-solid fa-shield-halved text-brand-blue mr-1"></i>Enter 6-Digit Mobile OTP
-                  </span>
-                  <span id="reg-otp-hint" class="text-[11px] font-semibold text-brand-blue"></span>
-                </div>
-                <div class="flex items-center gap-2 flex-wrap">
+                <!-- Mobile Number OTP Verification Box -->
+                <div id="reg-otp-panel" class="hidden p-3.5 rounded-2xl bg-blue-50/80 border border-blue-200 space-y-3">
+                  <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <span class="text-xs font-bold text-brand-blueDeep">
+                      <i class="fa-solid fa-shield-halved text-brand-blue mr-1"></i>Enter 6-Digit Mobile OTP
+                    </span>
+                    <span id="reg-otp-hint" class="text-[11px] font-semibold text-brand-blue"></span>
+                  </div>
                   <div data-otp-pin="reg-mobile-otp" data-otp-size="compact"></div>
                   <button id="reg-verify-otp-btn" type="button" onclick="handleVerifyMobileOtp()"
-                    class="px-3.5 py-2.5 rounded-xl bg-brand-green hover:bg-brand-greenDark text-brand-blueDeep hover:text-white text-xs font-black uppercase tracking-wider transition">
-                    Verify OTP
+                    class="w-full py-2.5 rounded-xl bg-brand-green hover:bg-brand-greenDark text-brand-blueDeep hover:text-white text-xs font-black uppercase tracking-wider transition flex items-center justify-center gap-2">
+                    <span>Verify &amp; Continue</span>
+                    <i class="fa-solid fa-arrow-right"></i>
                   </button>
                 </div>
               </div>
 
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <div class="flex items-center justify-between gap-2 mb-1">
-                    <label class="block text-xs font-semibold text-slate-700">Email Address</label>
-                    <span id="reg-email-device-badge" class="hidden text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">
-                      Android Device
-                    </span>
+              <!-- STEP 2: REMAINING PROFILE DETAILS & 6-DIGIT PIN -->
+              <form id="reg-step-2-form" onsubmit="handleRegister(event)" class="space-y-3.5 hidden">
+                <div class="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 flex-wrap">
+                  <div class="flex items-center gap-2 text-xs font-bold text-emerald-900">
+                    <i class="fa-solid fa-circle-check text-emerald-600"></i>
+                    <span>+91 <span id="reg-verified-phone-display"></span></span>
+                    <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px]">Verified</span>
                   </div>
-                  <input id="reg-email" type="email" autocomplete="email" inputmode="email" required placeholder="you@example.com"
-                    class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 placeholder-slate-400">
+                  <button type="button" onclick="handleChangeRegPhone()"
+                    class="text-xs font-bold text-brand-blue hover:underline">
+                    Change Number
+                  </button>
                 </div>
-                <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">Home City</label>
-                  <input id="reg-city" type="text" autocomplete="address-level2" required placeholder="e.g. Shrirampur / Pune"
-                    class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 placeholder-slate-400">
-                </div>
-              </div>
 
-              <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Create 6-Digit PIN</label>
-                <div data-otp-pin="reg-password"></div>
-              </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
+                  <input id="reg-name" type="text" autocomplete="name" required placeholder="e.g. Rohan Deshmukh"
+                    class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 placeholder-slate-400">
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <div class="flex items-center justify-between gap-2 mb-1">
+                      <label class="block text-xs font-semibold text-slate-700">Email Address</label>
+                      <span id="reg-email-device-badge" class="hidden text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">
+                        Android Device
+                      </span>
+                    </div>
+                    <input id="reg-email" type="email" autocomplete="email" inputmode="email" required placeholder="you@example.com"
+                      class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 placeholder-slate-400">
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Home City</label>
+                    <input id="reg-city" type="text" autocomplete="address-level2" required placeholder="e.g. Shrirampur / Pune"
+                      class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 placeholder-slate-400">
+                  </div>
+                </div>
+
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1.5">Create 6-Digit PIN</label>
+                  <div data-otp-pin="reg-password"></div>
+                </div>
+
+                <button type="submit" class="w-full py-3.5 rounded-xl btn-bio-electric font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2">
+                  <span>Create Passenger Account</span>
+                  <i class="fa-solid fa-check-circle text-brand-greenLight"></i>
+                </button>
+              </form>
 
               <div id="reg-error" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium"></div>
-
-              <button type="submit" class="w-full py-3.5 rounded-xl btn-bio-electric font-bold text-sm uppercase tracking-wider flex items-center justify-center gap-2">
-                <span>Create Passenger Account</span>
-                <i class="fa-solid fa-check-circle text-brand-greenLight"></i>
-              </button>
-            </form>
+            </div>
           </div>
         </div>
 
@@ -480,15 +508,15 @@
 
   <!-- Supabase JS SDK (primary live PostgreSQL cloud database) -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="supabase-config.js?v=opt1_15"></script>
+  <script src="supabase-config.js?v=opt1_16"></script>
 
   <!-- Firebase Compat SDK (optional alternative cloud database) -->
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-  <script src="firebase-config.js?v=opt1_15"></script>
+  <script src="firebase-config.js?v=opt1_16"></script>
 
   <!-- Scripts (cache-busted so browser always loads latest Option 1 theme) -->
-  <script src="portal-store.js?v=opt1_15"></script>
-  <script src="portal.js?v=opt1_15"></script>
+  <script src="portal-store.js?v=opt1_16"></script>
+  <script src="portal.js?v=opt1_16"></script>
 </body>
 </html>

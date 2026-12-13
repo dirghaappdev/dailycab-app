@@ -89,6 +89,7 @@
       btnReg.className = 'py-2.5 rounded-xl text-sm font-bold transition bg-brand-blue text-white shadow-md';
       btnLogin.className = 'py-2.5 rounded-xl text-sm font-bold transition text-slate-600 hover:text-brand-blue';
       if (typeof detectAndroidDeviceAccount === 'function') detectAndroidDeviceAccount();
+      setRegisterStep(regPhoneVerification.token && regPhoneVerification.phone ? 2 : 1);
     }
   };
 
@@ -292,9 +293,53 @@
     if (sendBtn && !otpCooldownInterval) {
       sendBtn.disabled = false;
       sendBtn.textContent = 'Send OTP';
-      sendBtn.className = 'shrink-0 px-3 py-2.5 rounded-xl bg-brand-blue hover:bg-brand-blueDark text-white text-xs font-bold transition';
+      sendBtn.className = 'shrink-0 px-3.5 py-2.5 rounded-xl bg-brand-blue hover:bg-brand-blueDark text-white text-xs font-bold transition';
     }
   }
+
+  function setRegisterStep(step) {
+    const step1El = document.getElementById('reg-step-1');
+    const step2El = document.getElementById('reg-step-2-form');
+    const pill1El = document.getElementById('reg-step-pill-1');
+    const pill2El = document.getElementById('reg-step-pill-2');
+    const subtitleEl = document.getElementById('reg-step-subtitle');
+    const phoneDisplayEl = document.getElementById('reg-verified-phone-display');
+    const errEl = document.getElementById('reg-error');
+
+    const showStep2 = step === 2 && Boolean(regPhoneVerification.token && regPhoneVerification.phone);
+    if (step1El) step1El.classList.toggle('hidden', showStep2);
+    if (step2El) step2El.classList.toggle('hidden', !showStep2);
+    if (errEl) errEl.classList.add('hidden');
+
+    if (showStep2) {
+      if (phoneDisplayEl) phoneDisplayEl.textContent = regPhoneVerification.phone;
+      if (subtitleEl) subtitleEl.textContent = 'Step 2: Complete your details & create your 6-digit PIN.';
+      if (pill1El) {
+        pill1El.className = 'px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800';
+        pill1El.textContent = '1. Verified ✓';
+      }
+      if (pill2El) pill2El.className = 'px-2.5 py-1 rounded-full bg-brand-blue text-white';
+      if (step2El) hydratePinOtpFields(step2El);
+      setTimeout(() => document.getElementById('reg-name')?.focus(), 50);
+    } else {
+      if (subtitleEl) subtitleEl.textContent = 'Step 1: Verify your 10-digit mobile number with OTP.';
+      if (pill1El) {
+        pill1El.className = 'px-2.5 py-1 rounded-full bg-brand-blue text-white';
+        pill1El.textContent = '1. Mobile OTP';
+      }
+      if (pill2El) pill2El.className = 'px-2.5 py-1 rounded-full bg-slate-100 text-slate-500';
+    }
+  }
+
+  window.handleChangeRegPhone = function () {
+    if (otpCooldownInterval) {
+      clearInterval(otpCooldownInterval);
+      otpCooldownInterval = null;
+    }
+    resetRegOtpState(false);
+    setRegisterStep(1);
+    document.getElementById('reg-phone')?.focus();
+  };
 
   window.handleRegPhoneInput = function (inputEl) {
     const clean = String(inputEl.value || '').replace(/[^0-9]/g, '').slice(0, 10);
@@ -384,6 +429,7 @@
     const phone = normalizePhone(document.getElementById('reg-phone')?.value || '');
     const otp = (document.getElementById('reg-mobile-otp')?.value || '').trim();
     const errEl = document.getElementById('reg-error');
+    const verifyBtn = document.getElementById('reg-verify-otp-btn');
 
     if (!/^\d{6}$/.test(otp)) {
       errEl.textContent = 'Please enter all 6 digits of your mobile verification OTP.';
@@ -392,7 +438,15 @@
       return;
     }
 
+    if (verifyBtn) {
+      verifyBtn.disabled = true;
+      verifyBtn.textContent = 'Verifying...';
+    }
     const res = await Store.verifyMobileOtp(phone, otp);
+    if (verifyBtn) {
+      verifyBtn.disabled = false;
+      verifyBtn.innerHTML = '<span>Verify &amp; Continue</span><i class="fa-solid fa-arrow-right"></i>';
+    }
     if (!res || !res.ok) {
       errEl.textContent = (res && res.error) || 'Invalid OTP. Please try again.';
       errEl.classList.remove('hidden');
@@ -413,9 +467,10 @@
     if (sendBtn) {
       sendBtn.disabled = true;
       sendBtn.textContent = 'Verified';
-      sendBtn.className = 'shrink-0 px-3 py-2.5 rounded-xl bg-emerald-100 border border-emerald-300 text-emerald-900 text-xs font-bold';
+      sendBtn.className = 'shrink-0 px-3.5 py-2.5 rounded-xl bg-emerald-100 border border-emerald-300 text-emerald-900 text-xs font-bold';
     }
-    showToast('Mobile number verified! Now create your 6-digit PIN.', 'success');
+    setRegisterStep(2);
+    showToast('Mobile number verified! Now complete your account details.', 'success');
   };
 
   window.handleLogin = async function (e) {
@@ -469,6 +524,7 @@
     }
 
     if (!regPhoneVerification.token || regPhoneVerification.phone !== phone) {
+      setRegisterStep(1);
       errEl.textContent = 'Please verify your 10-digit mobile number with OTP first (click Send OTP).';
       errEl.classList.remove('hidden');
       if (document.getElementById('reg-otp-panel')?.classList.contains('hidden')) {
@@ -503,6 +559,7 @@
     state = res.state || Store.loadState();
     setPinOtpValue('reg-password', '');
     resetRegOtpState(false);
+    setRegisterStep(1);
     errEl.classList.add('hidden');
     activeTab = getDefaultTabForRole(role);
     showToast(`Passenger account created for ${name}!`, 'success');
