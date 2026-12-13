@@ -24,6 +24,14 @@ function jsonResponse(body: Record<string, unknown>, status = 200) {
   });
 }
 
+function extractGatewayError(data: Record<string, unknown>, fallback: string): string {
+  const msg = data?.message;
+  if (Array.isArray(msg) && msg.length > 0) return String(msg[0]);
+  if (typeof msg === "string" && msg.trim()) return msg.trim();
+  if (typeof data?.Details === "string" && data.Details.trim()) return data.Details.trim();
+  return fallback;
+}
+
 async function dispatchSms(cleanPhone: string, otp: string): Promise<{ delivered: boolean; provider?: string; error?: string }> {
   const fast2smsKey = Deno.env.get("FAST2SMS_API_KEY");
   const twoFactorKey = Deno.env.get("TWOFACTOR_API_KEY");
@@ -62,9 +70,17 @@ async function dispatchSms(cleanPhone: string, otp: string): Promise<{ delivered
       headers: { authorization: fast2smsKey, "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    const data = await res.json().catch(() => ({}));
+    const rawText = await res.text();
+    let data: Record<string, unknown> = {};
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      data = { message: rawText };
+    }
     if (!res.ok || data.return === false) {
-      return { delivered: false, provider: "fast2sms", error: data.message?.[0] || data.message || `Fast2SMS HTTP ${res.status}` };
+      const reason = extractGatewayError(data, `Fast2SMS HTTP ${res.status}`);
+      console.error("[send-otp] Fast2SMS failed", { status: res.status, route, response: data });
+      return { delivered: false, provider: "fast2sms", error: reason };
     }
     return { delivered: true, provider: "fast2sms" };
   }
@@ -77,7 +93,9 @@ async function dispatchSms(cleanPhone: string, otp: string): Promise<{ delivered
     const res = await fetch(url);
     const data = await res.json().catch(() => ({}));
     if (!res.ok || data.Status !== "Success") {
-      return { delivered: false, provider: "2factor", error: data.Details || `2Factor HTTP ${res.status}` };
+      const reason = extractGatewayError(data, `2Factor HTTP ${res.status}`);
+      console.error("[send-otp] 2Factor failed", { status: res.status, response: data });
+      return { delivered: false, provider: "2factor", error: reason };
     }
     return { delivered: true, provider: "2factor" };
   }
@@ -94,7 +112,9 @@ async function dispatchSms(cleanPhone: string, otp: string): Promise<{ delivered
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || data.type === "error") {
-      return { delivered: false, provider: "msg91", error: data.message || `MSG91 HTTP ${res.status}` };
+      const reason = extractGatewayError(data, `MSG91 HTTP ${res.status}`);
+      console.error("[send-otp] MSG91 failed", { status: res.status, response: data });
+      return { delivered: false, provider: "msg91", error: reason };
     }
     return { delivered: true, provider: "msg91" };
   }
@@ -115,7 +135,9 @@ async function dispatchSms(cleanPhone: string, otp: string): Promise<{ delivered
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      return { delivered: false, provider: "twilio", error: data.message || `Twilio HTTP ${res.status}` };
+      const reason = extractGatewayError(data, `Twilio HTTP ${res.status}`);
+      console.error("[send-otp] Twilio failed", { status: res.status, response: data });
+      return { delivered: false, provider: "twilio", error: reason };
     }
     return { delivered: true, provider: "twilio" };
   }
@@ -147,7 +169,13 @@ Deno.serve(async (req: Request) => {
     const sms = await dispatchSms(cleanPhone, otp);
 
     if (sms.provider && !sms.delivered) {
-      return jsonResponse({ ok: false, error: `SMS delivery failed (${sms.provider}): ${sms.error}` }, 502);
+      await adminClient.from("phone_otps").delete().eq("phone", cleanPhone);
+      console.error("[send-otp] Returning generic 502 error to client after provider failure", {
+        phone: cleanPhone,
+        provider: sms.provider,
+        reason: sms.error,
+      });
+      return jsonResponse({ ok: false, error: "Unable to send OTP right now. Please try again in a few moments." }, 502);
     }
 
     return jsonResponse({
