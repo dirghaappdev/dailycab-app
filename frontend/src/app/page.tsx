@@ -25,6 +25,20 @@ export default function AuthPage() {
   const [regPassword, setRegPassword] = useState('');
   const [deviceEmailDetected, setDeviceEmailDetected] = useState(false);
 
+  // Mobile OTP verification state
+  const [otpPanelOpen, setOtpPanelOpen] = useState(false);
+  const [regOtpCode, setRegOtpCode] = useState('');
+  const [regOtpHint, setRegOtpHint] = useState('');
+  const [verifiedToken, setVerifiedToken] = useState('');
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpCooldown, setOtpCooldown] = useState(0);
+
+  useEffect(() => {
+    if (otpCooldown <= 0) return;
+    const t = setTimeout(() => setOtpCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [otpCooldown]);
+
   useEffect(() => {
     if (!loading && user) {
       router.replace('/dashboard');
@@ -115,11 +129,56 @@ export default function AuthPage() {
     }
   };
 
+  const handleSendOtp = async () => {
+    setError('');
+    if (!/^\d{10}$/.test(regPhone)) {
+      setError('Enter a valid 10-digit mobile number before requesting OTP.');
+      return;
+    }
+    setOtpSending(true);
+    try {
+      const res = await api.sendPhoneOtp(regPhone);
+      setOtpPanelOpen(true);
+      setRegOtpCode('');
+      setVerifiedToken('');
+      setOtpCooldown(30);
+      setRegOtpHint(res.test_otp ? `Test OTP: ${res.test_otp}` : `OTP sent to +91 ${regPhone}`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to send mobile OTP.');
+    } finally {
+      setOtpSending(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    setError('');
+    if (!/^\d{6}$/.test(regOtpCode)) {
+      setError('Please enter all 6 digits of your mobile OTP.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await api.verifyPhoneOtp(regPhone, regOtpCode);
+      setVerifiedToken(res.verification_token);
+      setOtpPanelOpen(false);
+      setOtpCooldown(0);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'OTP verification failed.');
+      setRegOtpCode('');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     if (!/^\d{10}$/.test(regPhone)) {
       setError('Mobile number must be exactly 10 numeric digits.');
+      return;
+    }
+    if (!verifiedToken) {
+      setError('Please verify your 10-digit mobile number with OTP first.');
       return;
     }
     if (!/^\d{6}$/.test(regPassword)) {
@@ -134,6 +193,7 @@ export default function AuthPage() {
         email: regEmail,
         city: regCity,
         pin: regPassword,
+        verification_token: verifiedToken,
       });
       setSession(res.access_token, res.user);
       router.push('/dashboard');
@@ -252,12 +312,68 @@ export default function AuthPage() {
                         className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Mobile Number</label>
-                      <input type="tel" autoComplete="tel-national" inputMode="numeric" pattern="\d{10}" minLength={10} maxLength={10} required
-                        value={regPhone} onChange={(e) => setRegPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="10-digit mobile"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="block text-xs font-semibold text-slate-700">Mobile Number</label>
+                        {verifiedToken && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">
+                            Verified ✓
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="tel"
+                          autoComplete="tel-national"
+                          inputMode="numeric"
+                          pattern="\d{10}"
+                          minLength={10}
+                          maxLength={10}
+                          required
+                          value={regPhone}
+                          onChange={(e) => {
+                            const clean = e.target.value.replace(/\D/g, '').slice(0, 10);
+                            setRegPhone(clean);
+                            if (verifiedToken) setVerifiedToken('');
+                            if (otpPanelOpen) setOtpPanelOpen(false);
+                          }}
+                          placeholder="10-digit mobile"
+                          className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900"
+                        />
+                        <button
+                          type="button"
+                          disabled={otpSending || otpCooldown > 0 || Boolean(verifiedToken)}
+                          onClick={handleSendOtp}
+                          className={`shrink-0 px-3 py-2.5 rounded-xl text-xs font-bold transition ${
+                            verifiedToken
+                              ? 'bg-emerald-100 border border-emerald-300 text-emerald-900'
+                              : 'bg-brand-blue hover:bg-brand-blueDark text-white disabled:opacity-60'
+                          }`}
+                        >
+                          {verifiedToken ? 'Verified' : otpCooldown > 0 ? `Resend (${otpCooldown}s)` : otpSending ? 'Sending...' : 'Send OTP'}
+                        </button>
+                      </div>
                     </div>
                   </div>
+
+                  {otpPanelOpen && !verifiedToken && (
+                    <div className="p-3.5 rounded-2xl bg-blue-50/80 border border-blue-200 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
+                        <span className="font-bold text-brand-blueDeep">Enter 6-Digit Mobile OTP</span>
+                        {regOtpHint && <span className="font-semibold text-brand-blue">{regOtpHint}</span>}
+                      </div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <PinOtpInput value={regOtpCode} onChange={setRegOtpCode} compact autoFocus ariaLabelPrefix="Mobile OTP digit" />
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={handleVerifyOtp}
+                          className="px-3.5 py-2.5 rounded-xl bg-brand-green hover:bg-brand-greenDark text-brand-blueDeep hover:text-white text-xs font-black uppercase tracking-wider transition"
+                        >
+                          Verify OTP
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <div className="flex items-center justify-between gap-2 mb-1">

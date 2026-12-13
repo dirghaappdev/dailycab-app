@@ -1,0 +1,745 @@
+-- ============================================================================
+-- DailyCab Supabase PostgreSQL Schema & Secure RPCs
+-- Run this entire script once inside Supabase Dashboard -> SQL Editor -> New Query
+-- ============================================================================
+
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+-- 1. Core Tables (Text IDs match DailyCab portal & FastAPI formats cleanly)
+CREATE TABLE IF NOT EXISTS public.users (
+  id TEXT PRIMARY KEY,
+  role TEXT NOT NULL DEFAULT 'passenger' CHECK (role IN ('passenger', 'admin', 'vendor', 'helper', 'superadmin')),
+  name TEXT NOT NULL,
+  phone TEXT NOT NULL UNIQUE,
+  email TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  city TEXT NOT NULL DEFAULT '',
+  phone_verified BOOLEAN NOT NULL DEFAULT FALSE,
+  vehicle_name TEXT,
+  vehicle_number TEXT,
+  available_dates JSONB NOT NULL DEFAULT '[]'::jsonb,
+  seat_rate_to_admin INTEGER NOT NULL DEFAULT 120,
+  assigned_hub TEXT,
+  failed_login_attempts INTEGER NOT NULL DEFAULT 0,
+  locked_until TIMESTAMPTZ,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TEXT NOT NULL DEFAULT to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD')
+);
+
+CREATE INDEX IF NOT EXISTS idx_dc_users_phone ON public.users (phone);
+CREATE INDEX IF NOT EXISTS idx_dc_users_email ON public.users (lower(email));
+CREATE INDEX IF NOT EXISTS idx_dc_users_role ON public.users (role);
+
+CREATE TABLE IF NOT EXISTS public.phone_otps (
+  phone TEXT PRIMARY KEY,
+  otp_hash TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  verified BOOLEAN NOT NULL DEFAULT FALSE,
+  verification_token TEXT,
+  last_sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.rides (
+  id TEXT PRIMARY KEY,
+  admin_id TEXT NOT NULL,
+  date TEXT NOT NULL,
+  departure_time TEXT NOT NULL,
+  source TEXT NOT NULL,
+  destination TEXT NOT NULL,
+  vehicle_name TEXT NOT NULL,
+  capacity INTEGER NOT NULL CHECK (capacity >= 1),
+  price_per_seat INTEGER NOT NULL CHECK (price_per_seat >= 0),
+  parcel_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  notes TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.seat_bookings (
+  id TEXT PRIMARY KEY,
+  ride_id TEXT NOT NULL,
+  passenger_id TEXT NOT NULL,
+  passenger_name TEXT NOT NULL,
+  passenger_phone TEXT NOT NULL,
+  seats INTEGER NOT NULL CHECK (seats >= 1),
+  pickup_point TEXT NOT NULL DEFAULT '',
+  drop_point TEXT NOT NULL DEFAULT '',
+  preferred_time TEXT NOT NULL DEFAULT '',
+  unit_price INTEGER NOT NULL DEFAULT 0,
+  total_amount INTEGER NOT NULL DEFAULT 0,
+  payment_method TEXT NOT NULL DEFAULT 'UPI',
+  payment_status TEXT NOT NULL DEFAULT 'Paid',
+  gateway_reference TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  vendor_id TEXT,
+  vendor_status TEXT,
+  vendor_settlement_to_admin INTEGER NOT NULL DEFAULT 0,
+  admin_note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS public.parcel_bookings (
+  id TEXT PRIMARY KEY,
+  ride_id TEXT NOT NULL,
+  passenger_id TEXT NOT NULL,
+  sender_name TEXT NOT NULL,
+  sender_phone TEXT NOT NULL,
+  receiver_name TEXT NOT NULL,
+  receiver_phone TEXT NOT NULL,
+  source TEXT NOT NULL,
+  destination TEXT NOT NULL,
+  parcel_type TEXT NOT NULL,
+  parcel_category TEXT NOT NULL,
+  weight_id TEXT NOT NULL,
+  weight_label TEXT NOT NULL,
+  probable_min INTEGER NOT NULL DEFAULT 0,
+  probable_max INTEGER NOT NULL DEFAULT 0,
+  final_amount INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'pending',
+  vendor_id TEXT,
+  admin_note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS public.backend_config (
+  id INTEGER PRIMARY KEY DEFAULT 1,
+  booking_rules JSONB NOT NULL DEFAULT '[]'::jsonb,
+  parcel_rules JSONB NOT NULL DEFAULT '[]'::jsonb,
+  parcel_weights JSONB NOT NULL DEFAULT '[]'::jsonb,
+  parcel_types JSONB NOT NULL DEFAULT '[]'::jsonb,
+  parcel_categories JSONB NOT NULL DEFAULT '[]'::jsonb,
+  alternative_travel_baseline_per_trip INTEGER NOT NULL DEFAULT 1150,
+  popular_cities JSONB NOT NULL DEFAULT '[]'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 2. Lock down direct table access on sensitive tables (PIN & OTP hashes never leave DB)
+REVOKE ALL ON TABLE public.users FROM anon, authenticated;
+REVOKE ALL ON TABLE public.phone_otps FROM anon, authenticated;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.rides TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.seat_bookings TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.parcel_bookings TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.backend_config TO anon, authenticated;
+
+ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.phone_otps ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.rides ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.seat_bookings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.parcel_bookings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.backend_config ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS dc_rides_all ON public.rides;
+CREATE POLICY dc_rides_all ON public.rides FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS dc_seat_bookings_all ON public.seat_bookings;
+CREATE POLICY dc_seat_bookings_all ON public.seat_bookings FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS dc_parcel_bookings_all ON public.parcel_bookings;
+CREATE POLICY dc_parcel_bookings_all ON public.parcel_bookings FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS dc_config_all ON public.backend_config;
+CREATE POLICY dc_config_all ON public.backend_config FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+
+-- Helper to strip password_hash before returning a user JSON row
+CREATE OR REPLACE FUNCTION public._dc_user_json(u public.users)
+RETURNS JSONB
+LANGUAGE sql
+IMMUTABLE
+AS $$
+  SELECT jsonb_build_object(
+    'id', u.id,
+    'role', u.role,
+    'name', u.name,
+    'phone', u.phone,
+    'email', u.email,
+    'city', u.city,
+    'phoneVerified', u.phone_verified,
+    'vehicleName', u.vehicle_name,
+    'vehicleNumber', u.vehicle_number,
+    'availableDates', COALESCE(u.available_dates, '[]'::jsonb),
+    'seatRateToAdmin', u.seat_rate_to_admin,
+    'assignedHub', u.assigned_hub,
+    'failedLoginAttempts', u.failed_login_attempts,
+    'lockedUntil', CASE WHEN u.locked_until IS NOT NULL THEN (extract(epoch from u.locked_until) * 1000)::bigint ELSE NULL END,
+    'isActive', u.is_active,
+    'createdAt', u.created_at
+  );
+$$;
+
+-- Helper to normalize Indian mobile input to last 10 digits
+CREATE OR REPLACE FUNCTION public._dc_normalize_phone(raw_val TEXT)
+RETURNS TEXT
+LANGUAGE plpgsql
+IMMUTABLE
+AS $$
+DECLARE
+  digits TEXT;
+BEGIN
+  digits := regexp_replace(COALESCE(raw_val, ''), '\D', '', 'g');
+  IF length(digits) > 10 AND left(digits, 2) = '91' THEN
+    RETURN right(digits, 10);
+  ELSIF length(digits) = 11 AND left(digits, 1) = '0' THEN
+    RETURN substr(digits, 2);
+  END IF;
+  RETURN digits;
+END;
+$$;
+
+-- 3. Seed Super Admin (8087998486, PIN 654321) + Default Backend Config
+CREATE OR REPLACE FUNCTION public.dailycab_seed_defaults()
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  INSERT INTO public.users (id, role, name, phone, email, password_hash, city, phone_verified)
+  VALUES (
+    'usr_superadmin_1',
+    'superadmin',
+    'DailyCab Super Admin',
+    '8087998486',
+    'superadmin@dailycab.co.in',
+    crypt('654321', gen_salt('bf')),
+    'Shrirampur',
+    TRUE
+  )
+  ON CONFLICT (id) DO UPDATE SET
+    phone = CASE WHEN public.users.phone = '9529657000' THEN '8087998486' ELSE public.users.phone END;
+
+  INSERT INTO public.backend_config (
+    id,
+    booking_rules,
+    parcel_rules,
+    parcel_weights,
+    parcel_types,
+    parcel_categories,
+    alternative_travel_baseline_per_trip,
+    popular_cities
+  )
+  VALUES (
+    1,
+    '[
+      "Arrive at your selected pickup point at least 10 minutes before scheduled departure.",
+      "Free cancellation up to 4 hours before departure; 25% fee applies within 4 hours.",
+      "Each seat includes 1 cabin bag (up to 10 kg) and 1 small backpack.",
+      "If your preferred vehicle exceeds capacity, DailyCab may assign a verified partner cab at the same fare.",
+      "Final seat confirmation is verified by our dispatch admin via phone/WhatsApp."
+    ]'::jsonb,
+    '[
+      "All parcels must be properly sealed and labeled with receiver name and active mobile number.",
+      "Prohibited items: cash, jewelry, flammable goods, alcohol, illegal or hazardous materials.",
+      "Probable fare range depends on exact weight & dimensions verified at pickup.",
+      "Receiver must verify OTP/ID at the destination drop hub or handover point.",
+      "Same-day express transit depends on cab departure slot and admin confirmation."
+    ]'::jsonb,
+    '[
+      {"id": "w_under_1", "label": "Under 1 kg (Envelope / Small)", "minPrice": 120, "maxPrice": 180},
+      {"id": "w_1_5", "label": "1 – 5 kg (Standard Box / Bag)", "minPrice": 200, "maxPrice": 320},
+      {"id": "w_5_15", "label": "5 – 15 kg (Medium Carton)", "minPrice": 350, "maxPrice": 550},
+      {"id": "w_15_30", "label": "15 – 30 kg (Heavy / Bulk)", "minPrice": 600, "maxPrice": 900}
+    ]'::jsonb,
+    '[
+      "Documents & Envelopes",
+      "Medicines & Healthcare",
+      "Electronics & Gadgets",
+      "Home Food / Tiffin",
+      "Clothing & Personal Bag",
+      "Auto / Hardware Spare Parts"
+    ]'::jsonb,
+    '[
+      {"id": "Standard", "label": "Standard Transit", "multiplier": 1.0},
+      {"id": "Express", "label": "Express Same-Day", "multiplier": 1.25},
+      {"id": "Fragile", "label": "Fragile Care", "multiplier": 1.3},
+      {"id": "Perishable", "label": "Perishable / Food", "multiplier": 1.15}
+    ]'::jsonb,
+    1150,
+    '[
+      "Shrirampur",
+      "Sangamner",
+      "Rahuri",
+      "Ahilyanagar",
+      "Alephata",
+      "Pune (Wakad / Hinjawadi)",
+      "Pune (Shivajinagar)",
+      "Pune Airport (Lohegaon)"
+    ]'::jsonb
+  )
+  ON CONFLICT (id) DO NOTHING;
+
+  RETURN jsonb_build_object('ok', true);
+END;
+$$;
+
+-- 4. Mobile Number OTP Request & Verification RPCs (for Create Account)
+CREATE OR REPLACE FUNCTION public.dailycab_request_phone_otp(p_phone TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_phone TEXT;
+  v_existing public.phone_otps;
+  v_otp TEXT;
+  v_wait INTEGER;
+BEGIN
+  v_phone := public._dc_normalize_phone(p_phone);
+  IF v_phone !~ '^\d{10}$' THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Mobile number must be exactly 10 digits.');
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM public.users WHERE phone = v_phone) THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'This mobile number is already registered. Please sign in.');
+  END IF;
+
+  SELECT * INTO v_existing FROM public.phone_otps WHERE phone = v_phone;
+  IF FOUND AND v_existing.last_sent_at > (NOW() - INTERVAL '30 seconds') THEN
+    v_wait := GREATEST(1, CEIL(EXTRACT(EPOCH FROM ((v_existing.last_sent_at + INTERVAL '30 seconds') - NOW())))::INTEGER);
+    RETURN jsonb_build_object('ok', false, 'error', format('Please wait %s second(s) before requesting another OTP.', v_wait));
+  END IF;
+
+  v_otp := lpad((floor(random() * 1000000))::INTEGER::TEXT, 6, '0');
+
+  INSERT INTO public.phone_otps (phone, otp_hash, expires_at, attempts, verified, verification_token, last_sent_at)
+  VALUES (v_phone, crypt(v_otp, gen_salt('bf')), NOW() + INTERVAL '5 minutes', 0, FALSE, NULL, NOW())
+  ON CONFLICT (phone) DO UPDATE SET
+    otp_hash = EXCLUDED.otp_hash,
+    expires_at = EXCLUDED.expires_at,
+    attempts = 0,
+    verified = FALSE,
+    verification_token = NULL,
+    last_sent_at = NOW();
+
+  -- NOTE: When using the `send-otp` Edge Function with a live SMS provider (MSG91/Fast2SMS/Twilio),
+  -- the Edge Function sends `test_otp` by SMS and removes it before replying to the browser.
+  RETURN jsonb_build_object('ok', true, 'phone', v_phone, 'expires_in', 300, 'test_otp', v_otp);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.dailycab_verify_phone_otp(p_phone TEXT, p_otp TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_phone TEXT;
+  v_otp TEXT;
+  v_rec public.phone_otps;
+  v_token TEXT;
+  v_left INTEGER;
+BEGIN
+  v_phone := public._dc_normalize_phone(p_phone);
+  v_otp := regexp_replace(COALESCE(p_otp, ''), '\D', '', 'g');
+
+  IF v_phone !~ '^\d{10}$' OR v_otp !~ '^\d{6}$' THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Enter a valid 10-digit mobile number and 6-digit OTP.');
+  END IF;
+
+  SELECT * INTO v_rec FROM public.phone_otps WHERE phone = v_phone;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'No OTP requested for this mobile number. Click Send OTP first.');
+  END IF;
+
+  IF v_rec.expires_at < NOW() THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'OTP expired. Please request a new OTP.');
+  END IF;
+
+  IF v_rec.attempts >= 5 THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Too many wrong OTP attempts. Request a new OTP.');
+  END IF;
+
+  IF v_rec.otp_hash <> crypt(v_otp, v_rec.otp_hash) THEN
+    UPDATE public.phone_otps SET attempts = attempts + 1 WHERE phone = v_phone;
+    v_left := GREATEST(0, 5 - (v_rec.attempts + 1));
+    RETURN jsonb_build_object('ok', false, 'error', format('Incorrect OTP. %s attempt(s) remaining.', v_left));
+  END IF;
+
+  v_token := encode(gen_random_bytes(16), 'hex');
+  UPDATE public.phone_otps
+  SET verified = TRUE, verification_token = v_token
+  WHERE phone = v_phone;
+
+  RETURN jsonb_build_object('ok', true, 'phone', v_phone, 'verification_token', v_token);
+END;
+$$;
+
+-- 5. Passenger-Only Registration + Unified 6-Digit PIN Login (5-Attempt Lockout)
+CREATE OR REPLACE FUNCTION public.dailycab_register(
+  p_name TEXT,
+  p_phone TEXT,
+  p_email TEXT,
+  p_city TEXT,
+  p_pin TEXT,
+  p_verification_token TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_phone TEXT;
+  v_email TEXT;
+  v_otp public.phone_otps;
+  v_id TEXT;
+  v_user public.users;
+BEGIN
+  v_phone := public._dc_normalize_phone(p_phone);
+  v_email := lower(trim(COALESCE(p_email, '')));
+
+  IF length(trim(COALESCE(p_name, ''))) < 2 THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Please enter your full name.');
+  END IF;
+  IF v_phone !~ '^\d{10}$' THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Mobile number must be exactly 10 digits.');
+  END IF;
+  IF COALESCE(p_pin, '') !~ '^\d{6}$' THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'PIN must be exactly 6 numeric digits.');
+  END IF;
+
+  SELECT * INTO v_otp FROM public.phone_otps WHERE phone = v_phone;
+  IF NOT FOUND OR NOT v_otp.verified OR v_otp.verification_token IS DISTINCT FROM p_verification_token OR v_otp.expires_at < (NOW() - INTERVAL '15 minutes') THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Please verify your 10-digit mobile number with OTP first.');
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM public.users WHERE phone = v_phone OR lower(email) = v_email) THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'An account with this mobile number or email already exists.');
+  END IF;
+
+  v_id := 'usr-' || floor(1000 + random() * 9000)::INT::TEXT || '-' || substr(encode(gen_random_bytes(3), 'hex'), 1, 4);
+
+  INSERT INTO public.users (id, role, name, phone, email, password_hash, city, phone_verified)
+  VALUES (v_id, 'passenger', trim(p_name), v_phone, v_email, crypt(p_pin, gen_salt('bf')), trim(COALESCE(p_city, '')), TRUE)
+  RETURNING * INTO v_user;
+
+  DELETE FROM public.phone_otps WHERE phone = v_phone;
+
+  RETURN jsonb_build_object('ok', true, 'user', public._dc_user_json(v_user));
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.dailycab_login(p_identifier TEXT, p_pin TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_raw TEXT;
+  v_phone TEXT;
+  v_user public.users;
+  v_mins INTEGER;
+  v_attempts INTEGER;
+  v_remaining INTEGER;
+BEGIN
+  PERFORM public.dailycab_seed_defaults();
+
+  IF COALESCE(p_pin, '') !~ '^\d{6}$' THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Please enter all 6 digits of your numeric PIN.');
+  END IF;
+
+  v_raw := lower(trim(COALESCE(p_identifier, '')));
+  v_phone := public._dc_normalize_phone(p_identifier);
+
+  SELECT * INTO v_user
+  FROM public.users
+  WHERE is_active = TRUE
+    AND (lower(email) = v_raw OR (v_phone <> '' AND phone = v_phone) OR lower(phone) = v_raw)
+  LIMIT 1;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Account not found. Check your mobile number/email or create a new account.');
+  END IF;
+
+  IF v_user.locked_until IS NOT NULL AND v_user.locked_until > NOW() THEN
+    v_mins := GREATEST(1, CEIL(EXTRACT(EPOCH FROM (v_user.locked_until - NOW())) / 60.0)::INTEGER);
+    RETURN jsonb_build_object('ok', false, 'locked', true, 'error', format('Too many wrong PIN attempts. Account locked for %s minute(s). Contact Super Admin to unlock.', v_mins));
+  END IF;
+
+  IF v_user.password_hash <> crypt(p_pin, v_user.password_hash) THEN
+    v_attempts := COALESCE(v_user.failed_login_attempts, 0) + 1;
+    IF v_attempts >= 5 THEN
+      UPDATE public.users
+      SET failed_login_attempts = v_attempts, locked_until = NOW() + INTERVAL '15 minutes'
+      WHERE id = v_user.id;
+      RETURN jsonb_build_object('ok', false, 'locked', true, 'error', 'Account locked for 15 minutes after 5 failed PIN attempts.');
+    ELSE
+      UPDATE public.users SET failed_login_attempts = v_attempts WHERE id = v_user.id;
+      v_remaining := 5 - v_attempts;
+      RETURN jsonb_build_object('ok', false, 'error', format('Invalid 6-digit PIN. %s attempt(s) remaining before 15-minute lock.', v_remaining));
+    END IF;
+  END IF;
+
+  UPDATE public.users
+  SET failed_login_attempts = 0, locked_until = NULL
+  WHERE id = v_user.id
+  RETURNING * INTO v_user;
+
+  RETURN jsonb_build_object('ok', true, 'user', public._dc_user_json(v_user));
+END;
+$$;
+
+-- 6. Session Refresh & Super Admin User/Role/PIN Management RPCs
+CREATE OR REPLACE FUNCTION public.dailycab_get_session_user(p_user_id TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_user public.users;
+BEGIN
+  PERFORM public.dailycab_seed_defaults();
+  SELECT * INTO v_user FROM public.users WHERE id = p_user_id AND is_active = TRUE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false);
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'user', public._dc_user_json(v_user));
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.dailycab_list_vendors_public()
+RETURNS JSONB
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT COALESCE(jsonb_agg(public._dc_user_json(u)), '[]'::jsonb)
+  FROM public.users u
+  WHERE u.role = 'vendor' AND u.is_active = TRUE;
+$$;
+
+CREATE OR REPLACE FUNCTION public.dailycab_superadmin_list_users(p_actor_id TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_actor public.users;
+BEGIN
+  SELECT * INTO v_actor FROM public.users WHERE id = p_actor_id AND role = 'superadmin' AND is_active = TRUE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Only Super Admin can list all users.');
+  END IF;
+  RETURN jsonb_build_object(
+    'ok', true,
+    'users', COALESCE((SELECT jsonb_agg(public._dc_user_json(u) ORDER BY u.created_at DESC) FROM public.users u), '[]'::jsonb)
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.dailycab_superadmin_create_user(
+  p_actor_id TEXT,
+  p_role TEXT,
+  p_name TEXT,
+  p_phone TEXT,
+  p_email TEXT,
+  p_city TEXT,
+  p_pin TEXT,
+  p_vehicle_name TEXT DEFAULT NULL,
+  p_vehicle_number TEXT DEFAULT NULL,
+  p_assigned_hub TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_actor public.users;
+  v_phone TEXT;
+  v_email TEXT;
+  v_id TEXT;
+  v_user public.users;
+BEGIN
+  SELECT * INTO v_actor FROM public.users WHERE id = p_actor_id AND role = 'superadmin' AND is_active = TRUE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Only Super Admin can create users.');
+  END IF;
+
+  v_phone := public._dc_normalize_phone(p_phone);
+  v_email := lower(trim(COALESCE(p_email, '')));
+
+  IF p_role NOT IN ('passenger', 'vendor', 'helper', 'admin') THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Invalid role.');
+  END IF;
+  IF v_phone !~ '^\d{10}$' THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Mobile number must be exactly 10 digits.');
+  END IF;
+  IF COALESCE(p_pin, '') !~ '^\d{6}$' THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'PIN must be exactly 6 numeric digits.');
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.users WHERE phone = v_phone OR lower(email) = v_email) THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'A user with this mobile number or email already exists.');
+  END IF;
+
+  v_id := 'usr-' || floor(1000 + random() * 9000)::INT::TEXT || '-' || substr(encode(gen_random_bytes(3), 'hex'), 1, 4);
+
+  INSERT INTO public.users (
+    id, role, name, phone, email, password_hash, city, phone_verified,
+    vehicle_name, vehicle_number, available_dates, assigned_hub
+  )
+  VALUES (
+    v_id, p_role, trim(p_name), v_phone, v_email, crypt(p_pin, gen_salt('bf')), trim(COALESCE(p_city, '')), TRUE,
+    CASE WHEN p_role = 'vendor' THEN COALESCE(NULLIF(trim(p_vehicle_name), ''), 'AC Cab') ELSE NULL END,
+    CASE WHEN p_role = 'vendor' THEN COALESCE(NULLIF(trim(p_vehicle_number), ''), 'MH 17 XX 0000') ELSE NULL END,
+    CASE WHEN p_role = 'vendor' THEN jsonb_build_array(
+      to_char(CURRENT_DATE, 'YYYY-MM-DD'),
+      to_char(CURRENT_DATE + 1, 'YYYY-MM-DD'),
+      to_char(CURRENT_DATE + 2, 'YYYY-MM-DD')
+    ) ELSE '[]'::jsonb END,
+    CASE WHEN p_role = 'helper' THEN COALESCE(NULLIF(trim(p_assigned_hub), ''), trim(COALESCE(p_city, 'Main')) || ' Hub') ELSE NULL END
+  )
+  RETURNING * INTO v_user;
+
+  RETURN jsonb_build_object('ok', true, 'user', public._dc_user_json(v_user));
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.dailycab_superadmin_assign_role(
+  p_actor_id TEXT,
+  p_target_id TEXT,
+  p_role TEXT,
+  p_vehicle_name TEXT DEFAULT NULL,
+  p_vehicle_number TEXT DEFAULT NULL,
+  p_assigned_hub TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_actor public.users;
+  v_target public.users;
+BEGIN
+  SELECT * INTO v_actor FROM public.users WHERE id = p_actor_id AND role = 'superadmin' AND is_active = TRUE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Only Super Admin can assign roles.');
+  END IF;
+
+  SELECT * INTO v_target FROM public.users WHERE id = p_target_id;
+  IF NOT FOUND OR v_target.role = 'superadmin' THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Target user cannot be modified.');
+  END IF;
+
+  UPDATE public.users SET
+    role = p_role,
+    vehicle_name = CASE WHEN p_role = 'vendor' THEN COALESCE(NULLIF(trim(p_vehicle_name), ''), vehicle_name, 'AC Cab') ELSE vehicle_name END,
+    vehicle_number = CASE WHEN p_role = 'vendor' THEN COALESCE(NULLIF(trim(p_vehicle_number), ''), vehicle_number, 'MH 17 XX 0000') ELSE vehicle_number END,
+    available_dates = CASE WHEN p_role = 'vendor' AND jsonb_array_length(COALESCE(available_dates, '[]'::jsonb)) = 0
+      THEN jsonb_build_array(to_char(CURRENT_DATE, 'YYYY-MM-DD'), to_char(CURRENT_DATE + 1, 'YYYY-MM-DD'), to_char(CURRENT_DATE + 2, 'YYYY-MM-DD'))
+      ELSE available_dates END,
+    assigned_hub = CASE WHEN p_role = 'helper' THEN COALESCE(NULLIF(trim(p_assigned_hub), ''), assigned_hub, city || ' Hub') ELSE assigned_hub END
+  WHERE id = p_target_id
+  RETURNING * INTO v_target;
+
+  RETURN jsonb_build_object('ok', true, 'user', public._dc_user_json(v_target));
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.dailycab_superadmin_reset_pin(p_actor_id TEXT, p_target_id TEXT, p_new_pin TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_actor public.users;
+  v_target public.users;
+BEGIN
+  SELECT * INTO v_actor FROM public.users WHERE id = p_actor_id AND role = 'superadmin' AND is_active = TRUE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Only Super Admin can reset PINs.');
+  END IF;
+  IF COALESCE(p_new_pin, '') !~ '^\d{6}$' THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'PIN must be exactly 6 numeric digits.');
+  END IF;
+
+  UPDATE public.users
+  SET password_hash = crypt(p_new_pin, gen_salt('bf')),
+      failed_login_attempts = 0,
+      locked_until = NULL
+  WHERE id = p_target_id
+  RETURNING * INTO v_target;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'User not found.');
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'user', public._dc_user_json(v_target));
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.dailycab_superadmin_delete_user(p_actor_id TEXT, p_target_id TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_actor public.users;
+BEGIN
+  SELECT * INTO v_actor FROM public.users WHERE id = p_actor_id AND role = 'superadmin' AND is_active = TRUE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Only Super Admin can delete users.');
+  END IF;
+  DELETE FROM public.users WHERE id = p_target_id AND role <> 'superadmin';
+  RETURN jsonb_build_object('ok', true);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.dailycab_update_my_profile(
+  p_user_id TEXT,
+  p_name TEXT,
+  p_phone TEXT,
+  p_email TEXT,
+  p_city TEXT,
+  p_vehicle_name TEXT DEFAULT NULL,
+  p_vehicle_number TEXT DEFAULT NULL,
+  p_available_dates JSONB DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_user public.users;
+BEGIN
+  UPDATE public.users SET
+    name = COALESCE(NULLIF(trim(p_name), ''), name),
+    phone = CASE WHEN p_phone ~ '^\d{10}$' THEN p_phone ELSE phone END,
+    email = COALESCE(NULLIF(lower(trim(p_email)), ''), email),
+    city = COALESCE(trim(p_city), city),
+    vehicle_name = COALESCE(p_vehicle_name, vehicle_name),
+    vehicle_number = COALESCE(p_vehicle_number, vehicle_number),
+    available_dates = COALESCE(p_available_dates, available_dates)
+  WHERE id = p_user_id
+  RETURNING * INTO v_user;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'User not found.');
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'user', public._dc_user_json(v_user));
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.dailycab_delete_my_profile(p_user_id TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  DELETE FROM public.users WHERE id = p_user_id AND role <> 'superadmin';
+  RETURN jsonb_build_object('ok', true);
+END;
+$$;
+
+-- Seed Super Admin + Default Config right away
+SELECT public.dailycab_seed_defaults();

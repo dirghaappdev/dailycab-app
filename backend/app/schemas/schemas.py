@@ -5,6 +5,15 @@ from pydantic import BaseModel, Field
 
 
 # ---------- Auth & Users ----------
+class SendOtpRequest(BaseModel):
+    phone: str = Field(pattern=r"^\d{10}$", description="10-digit mobile number")
+
+
+class VerifyOtpRequest(BaseModel):
+    phone: str = Field(pattern=r"^\d{10}$", description="10-digit mobile number")
+    otp: str = Field(pattern=r"^\d{6}$", description="6-digit OTP")
+
+
 class RegisterRequest(BaseModel):
     # Public registration ALWAYS creates a passenger; roles are assigned manually by Super Admin / Admin.
     name: str = Field(min_length=2, max_length=120)
@@ -12,6 +21,7 @@ class RegisterRequest(BaseModel):
     email: str = Field(min_length=5, max_length=160)
     city: str = Field(default="")
     pin: str = Field(pattern=r"^\d{6}$", description="6-digit numeric PIN")
+    verification_token: str = Field(min_length=8, description="Verified mobile OTP token")
 
 
 class AdminCreateUserRequest(BaseModel):

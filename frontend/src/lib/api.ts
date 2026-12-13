@@ -56,6 +56,18 @@ export const api = {
       body: JSON.stringify({ identifier, pin }),
     }),
 
+  sendPhoneOtp: (phone: string) =>
+    request<{ ok: boolean; phone: string; expires_in: number; test_otp?: string }>('/auth/send-otp', {
+      method: 'POST',
+      body: JSON.stringify({ phone }),
+    }),
+
+  verifyPhoneOtp: (phone: string, otp: string) =>
+    request<{ ok: boolean; phone: string; verification_token: string }>('/auth/verify-otp', {
+      method: 'POST',
+      body: JSON.stringify({ phone, otp }),
+    }),
+
   register: (payload: Record<string, unknown>) =>
     request<{ access_token: string; user: User }>('/auth/register', {
       method: 'POST',

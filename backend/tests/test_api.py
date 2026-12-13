@@ -152,6 +152,7 @@ def test_superadmin_and_passenger_only_signup():
                 "email": "badpin@dailycab.co.in",
                 "city": "Pune",
                 "pin": "12ab",
+                "verification_token": "dummy_token_123",
             },
         )
         assert bad_reg.status_code == 422
@@ -164,9 +165,32 @@ def test_superadmin_and_passenger_only_signup():
                 "email": "badphone@dailycab.co.in",
                 "city": "Pune",
                 "pin": "246810",
+                "verification_token": "dummy_token_123",
             },
         )
         assert bad_phone.status_code == 422
+
+        # 0. Mobile OTP verification required before passenger registration
+        unverified_reg = client.post(
+            "/api/v1/auth/register",
+            json={
+                "name": "Unverified",
+                "phone": "9000011111",
+                "email": "newrider@dailycab.co.in",
+                "city": "Pune",
+                "pin": "246810",
+                "verification_token": "not_verified_token",
+            },
+        )
+        assert unverified_reg.status_code == 400
+
+        otp_req = client.post("/api/v1/auth/send-otp", json={"phone": "9000011111"})
+        assert otp_req.status_code == 200
+        test_otp = otp_req.json()["test_otp"]
+
+        otp_vrf = client.post("/api/v1/auth/verify-otp", json={"phone": "9000011111", "otp": test_otp})
+        assert otp_vrf.status_code == 200
+        vrf_token = otp_vrf.json()["verification_token"]
 
         # 1. Public registration ALWAYS creates a passenger (even if role is passed)
         reg = client.post(
@@ -178,6 +202,7 @@ def test_superadmin_and_passenger_only_signup():
                 "email": "newrider@dailycab.co.in",
                 "city": "Pune",
                 "pin": "246810",
+                "verification_token": vrf_token,
             },
         )
         assert reg.status_code == 201

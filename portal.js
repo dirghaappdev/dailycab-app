@@ -278,11 +278,149 @@
     return digits;
   }
 
-  window.handleLogin = function (e) {
+  let regPhoneVerification = { phone: '', token: '' };
+  let otpCooldownInterval = null;
+
+  function resetRegOtpState(keepPanel = false) {
+    regPhoneVerification = { phone: '', token: '' };
+    document.getElementById('reg-phone-verified-badge')?.classList.add('hidden');
+    if (!keepPanel) {
+      document.getElementById('reg-otp-panel')?.classList.add('hidden');
+      setPinOtpValue('reg-mobile-otp', '');
+    }
+    const sendBtn = document.getElementById('reg-send-otp-btn');
+    if (sendBtn && !otpCooldownInterval) {
+      sendBtn.disabled = false;
+      sendBtn.textContent = 'Send OTP';
+      sendBtn.className = 'shrink-0 px-3 py-2.5 rounded-xl bg-brand-blue hover:bg-brand-blueDark text-white text-xs font-bold transition';
+    }
+  }
+
+  window.handleRegPhoneInput = function (inputEl) {
+    const clean = String(inputEl.value || '').replace(/[^0-9]/g, '').slice(0, 10);
+    inputEl.value = clean;
+    if (regPhoneVerification.phone && regPhoneVerification.phone !== clean) {
+      if (otpCooldownInterval) {
+        clearInterval(otpCooldownInterval);
+        otpCooldownInterval = null;
+      }
+      resetRegOtpState(false);
+    }
+  };
+
+  window.handleSendMobileOtp = async function () {
+    const phoneInput = document.getElementById('reg-phone');
+    const phone = normalizePhone(phoneInput?.value || '');
+    if (phoneInput) phoneInput.value = phone;
+    const errEl = document.getElementById('reg-error');
+    const sendBtn = document.getElementById('reg-send-otp-btn');
+    const hintEl = document.getElementById('reg-otp-hint');
+    const panelEl = document.getElementById('reg-otp-panel');
+
+    if (!/^\d{10}$/.test(phone)) {
+      errEl.textContent = 'Enter a valid 10-digit mobile number before requesting OTP.';
+      errEl.classList.remove('hidden');
+      phoneInput?.focus();
+      return;
+    }
+
+    errEl.classList.add('hidden');
+    if (sendBtn) {
+      sendBtn.disabled = true;
+      sendBtn.textContent = 'Sending...';
+    }
+
+    const res = await Store.requestMobileOtp(phone);
+    if (!res || !res.ok) {
+      if (sendBtn) {
+        sendBtn.disabled = false;
+        sendBtn.textContent = 'Send OTP';
+      }
+      errEl.textContent = (res && res.error) || 'Could not send OTP.';
+      errEl.classList.remove('hidden');
+      return;
+    }
+
+    regPhoneVerification = { phone, token: '' };
+    document.getElementById('reg-phone-verified-badge')?.classList.add('hidden');
+    if (panelEl) {
+      panelEl.classList.remove('hidden');
+      hydratePinOtpFields(panelEl);
+      setPinOtpValue('reg-mobile-otp', '');
+      focusIncompletePinOtp('reg-mobile-otp');
+    }
+    if (hintEl) {
+      hintEl.textContent = res.test_otp
+        ? `Test OTP: ${res.test_otp}`
+        : `OTP sent to +91 ${phone}`;
+    }
+    showToast(
+      res.test_otp
+        ? `Verification OTP for ${phone}: ${res.test_otp} (Test Mode)`
+        : `6-digit OTP sent to +91 ${phone}`,
+      'info'
+    );
+
+    if (otpCooldownInterval) clearInterval(otpCooldownInterval);
+    let secs = 30;
+    if (sendBtn) sendBtn.textContent = `Resend (${secs}s)`;
+    otpCooldownInterval = setInterval(() => {
+      secs -= 1;
+      if (!sendBtn) return;
+      if (secs <= 0) {
+        clearInterval(otpCooldownInterval);
+        otpCooldownInterval = null;
+        if (!regPhoneVerification.token) {
+          sendBtn.disabled = false;
+          sendBtn.textContent = 'Resend OTP';
+        }
+      } else if (!regPhoneVerification.token) {
+        sendBtn.textContent = `Resend (${secs}s)`;
+      }
+    }, 1000);
+  };
+
+  window.handleVerifyMobileOtp = async function () {
+    const phone = normalizePhone(document.getElementById('reg-phone')?.value || '');
+    const otp = (document.getElementById('reg-mobile-otp')?.value || '').trim();
+    const errEl = document.getElementById('reg-error');
+
+    if (!/^\d{6}$/.test(otp)) {
+      errEl.textContent = 'Please enter all 6 digits of your mobile verification OTP.';
+      errEl.classList.remove('hidden');
+      focusIncompletePinOtp('reg-mobile-otp');
+      return;
+    }
+
+    const res = await Store.verifyMobileOtp(phone, otp);
+    if (!res || !res.ok) {
+      errEl.textContent = (res && res.error) || 'Invalid OTP. Please try again.';
+      errEl.classList.remove('hidden');
+      setPinOtpValue('reg-mobile-otp', '');
+      focusIncompletePinOtp('reg-mobile-otp');
+      return;
+    }
+
+    errEl.classList.add('hidden');
+    if (otpCooldownInterval) {
+      clearInterval(otpCooldownInterval);
+      otpCooldownInterval = null;
+    }
+    regPhoneVerification = { phone, token: res.verification_token };
+    document.getElementById('reg-otp-panel')?.classList.add('hidden');
+    document.getElementById('reg-phone-verified-badge')?.classList.remove('hidden');
+    const sendBtn = document.getElementById('reg-send-otp-btn');
+    if (sendBtn) {
+      sendBtn.disabled = true;
+      sendBtn.textContent = 'Verified';
+      sendBtn.className = 'shrink-0 px-3 py-2.5 rounded-xl bg-emerald-100 border border-emerald-300 text-emerald-900 text-xs font-bold';
+    }
+    showToast('Mobile number verified! Now create your 6-digit PIN.', 'success');
+  };
+
+  window.handleLogin = async function (e) {
     e.preventDefault();
     const rawIdentifier = (document.getElementById('login-identifier').value || '').trim();
-    const identifier = rawIdentifier.toLowerCase();
-    const identifierPhone = normalizePhone(rawIdentifier);
     const pin = (document.getElementById('login-password').value || '').trim();
     const errEl = document.getElementById('login-error');
 
@@ -293,57 +431,26 @@
       return;
     }
 
-    const user = state.users.find(u => {
-      const uEmail = String(u.email || '').trim().toLowerCase();
-      const uPhone = normalizePhone(u.phone);
-      return uEmail === identifier || (identifierPhone && uPhone === identifierPhone) || String(u.phone || '').trim().toLowerCase() === identifier;
-    });
-
-    if (!user) {
-      errEl.textContent = 'Account not found. Check your mobile number/email or create a new account.';
+    const res = await Store.authLogin(rawIdentifier, pin);
+    if (!res || !res.ok) {
+      errEl.textContent = (res && res.error) || 'Sign in failed.';
       errEl.classList.remove('hidden');
-      return;
-    }
-
-    const now = Date.now();
-    if (user.lockedUntil && user.lockedUntil > now) {
-      const minsLeft = Math.max(1, Math.ceil((user.lockedUntil - now) / 60000));
-      errEl.textContent = `Too many wrong PIN attempts. Account locked for ${minsLeft} minute(s). Contact Admin to unlock.`;
-      errEl.classList.remove('hidden');
-      return;
-    }
-
-    if (user.password !== pin) {
-      user.failedLoginAttempts = (user.failedLoginAttempts || 0) + 1;
-      if (user.failedLoginAttempts >= MAX_PIN_ATTEMPTS) {
-        user.lockedUntil = now + PIN_LOCKOUT_MS;
-        Store.saveState(state);
-        errEl.textContent = `Account locked for 15 minutes after ${MAX_PIN_ATTEMPTS} failed PIN attempts.`;
-      } else {
-        const remaining = MAX_PIN_ATTEMPTS - user.failedLoginAttempts;
-        Store.saveState(state);
-        errEl.textContent = `Invalid 6-digit PIN. ${remaining} attempt(s) remaining before 15-minute lock.`;
-      }
       setPinOtpValue('login-password', '');
       focusIncompletePinOtp('login-password');
-      errEl.classList.remove('hidden');
       return;
     }
 
-    user.failedLoginAttempts = 0;
-    user.lockedUntil = null;
+    state = res.state || Store.loadState();
     setPinOtpValue('login-password', '');
     errEl.classList.add('hidden');
-    state.currentUserId = user.id;
-    Store.saveState(state);
-    activeTab = getDefaultTabForRole(user.role);
-    showToast(`Signed in as ${user.name} (${user.role.toUpperCase()})`, 'success');
+    activeTab = getDefaultTabForRole(res.user.role);
+    showToast(`Signed in as ${res.user.name} (${res.user.role.toUpperCase()})`, 'success');
     renderApp();
   };
 
-  window.handleRegister = function (e) {
+  window.handleRegister = async function (e) {
     e.preventDefault();
-    // Public registration strictly creates a Passenger account only; Admin/SuperAdmin assigns other roles manually.
+    // Public registration strictly creates a Passenger account only; SuperAdmin assigns other roles manually.
     const role = 'passenger';
     const name = document.getElementById('reg-name').value.trim();
     const phoneInput = document.getElementById('reg-phone');
@@ -361,6 +468,17 @@
       return;
     }
 
+    if (!regPhoneVerification.token || regPhoneVerification.phone !== phone) {
+      errEl.textContent = 'Please verify your 10-digit mobile number with OTP first (click Send OTP).';
+      errEl.classList.remove('hidden');
+      if (document.getElementById('reg-otp-panel')?.classList.contains('hidden')) {
+        document.getElementById('reg-send-otp-btn')?.focus();
+      } else {
+        focusIncompletePinOtp('reg-mobile-otp');
+      }
+      return;
+    }
+
     if (!/^\d{6}$/.test(pin)) {
       errEl.textContent = 'Please enter all 6 digits of your numeric PIN.';
       errEl.classList.remove('hidden');
@@ -368,30 +486,23 @@
       return;
     }
 
-    const exists = state.users.some(u => normalizePhone(u.phone) === phone || u.email.toLowerCase() === email);
-    if (exists) {
-      errEl.textContent = 'An account with this mobile number or email already exists. Please sign in instead.';
+    const res = await Store.authRegister({
+      name,
+      phone,
+      email,
+      city,
+      pin,
+      verificationToken: regPhoneVerification.token
+    });
+    if (!res || !res.ok) {
+      errEl.textContent = (res && res.error) || 'Could not create account.';
       errEl.classList.remove('hidden');
       return;
     }
 
-    const newUser = {
-      id: Store.generateId('usr'),
-      role,
-      name,
-      phone,
-      email,
-      password: pin,
-      failedLoginAttempts: 0,
-      lockedUntil: null,
-      city,
-      createdAt: Store.getOffsetDate(0)
-    };
-
-    state.users.push(newUser);
-    state.currentUserId = newUser.id;
-    Store.saveState(state);
+    state = res.state || Store.loadState();
     setPinOtpValue('reg-password', '');
+    resetRegOtpState(false);
     errEl.classList.add('hidden');
     activeTab = getDefaultTabForRole(role);
     showToast(`Passenger account created for ${name}!`, 'success');
@@ -2195,7 +2306,7 @@
     document.getElementById('adm-usr-helper-fields')?.classList.toggle('hidden', role !== 'helper');
   };
 
-  window.handleAdminCreateUser = function (e) {
+  window.handleAdminCreateUser = async function (e) {
     e.preventDefault();
     const actor = getCurrentUser();
     if (!actor || actor.role !== 'superadmin') {
@@ -2223,35 +2334,24 @@
       return;
     }
 
-    if (state.users.some(u => normalizePhone(u.phone) === phone || u.email.toLowerCase() === email)) {
-      showToast('A user with this mobile number or email already exists.', 'error');
-      return;
-    }
-
-    const created = {
-      id: Store.generateId('usr'),
+    const res = await Store.superAdminCreateUser(actor.id, {
       role,
       name,
       phone,
       email,
-      password: pin,
-      failedLoginAttempts: 0,
-      lockedUntil: null,
       city,
-      createdAt: Store.getOffsetDate(0)
-    };
-    if (role === 'vendor') {
-      created.vehicleName = document.getElementById('adm-usr-vname').value.trim() || 'AC Cab';
-      created.vehicleNumber = document.getElementById('adm-usr-vnum').value.trim() || 'MH 17 XX 0000';
-      created.availableDates = [Store.getOffsetDate(0), Store.getOffsetDate(1), Store.getOffsetDate(2)];
-      created.seatRateToAdmin = 120;
-    } else if (role === 'helper') {
-      created.assignedHub = document.getElementById('adm-usr-hub').value.trim() || `${city} Hub`;
+      pin,
+      vehicleName: document.getElementById('adm-usr-vname')?.value.trim(),
+      vehicleNumber: document.getElementById('adm-usr-vnum')?.value.trim(),
+      assignedHub: document.getElementById('adm-usr-hub')?.value.trim()
+    });
+    if (!res || !res.ok) {
+      showToast((res && res.error) || 'Failed to create user.', 'error');
+      return;
     }
-
-    state.users.unshift(created);
+    state = res.state || Store.loadState();
     showToast(`Created ${role.toUpperCase()} account for ${name}!`, 'success');
-    saveAndRender();
+    renderApp();
   };
 
   window.openAssignRoleModal = function (userId) {
@@ -2313,42 +2413,46 @@
     document.getElementById('assign-helper-fields')?.classList.toggle('hidden', role !== 'helper');
   };
 
-  window.confirmAssignRole = function (e, userId) {
+  window.confirmAssignRole = async function (e, userId) {
     e.preventDefault();
     const actor = getCurrentUser();
     const target = state.users.find(u => u.id === userId);
     const newRole = document.getElementById('assign-role-select').value;
-    if (!target || target.role === 'superadmin') return;
-    if ((newRole === 'admin' || target.role === 'admin') && actor.role !== 'superadmin') {
-      showToast('Only Super Admin can assign or modify Admin roles.', 'error');
+    if (!actor || actor.role !== 'superadmin') {
+      showToast('Only Super Admin can assign or modify roles.', 'error');
       return;
     }
+    if (!target || target.role === 'superadmin') return;
 
-    target.role = newRole;
-    if (newRole === 'vendor') {
-      target.vehicleName = document.getElementById('assign-vname').value.trim() || target.vehicleName || 'AC Cab';
-      target.vehicleNumber = document.getElementById('assign-vnum').value.trim() || target.vehicleNumber || 'MH 17 XX 0000';
-      if (!Array.isArray(target.availableDates) || target.availableDates.length === 0) {
-        target.availableDates = [Store.getOffsetDate(0), Store.getOffsetDate(1), Store.getOffsetDate(2)];
-      }
-      target.seatRateToAdmin = target.seatRateToAdmin || 120;
-    } else if (newRole === 'helper') {
-      target.assignedHub = document.getElementById('assign-hub').value.trim() || target.assignedHub || `${target.city || 'Main'} Hub`;
+    const res = await Store.superAdminAssignRole(actor.id, target.id, {
+      role: newRole,
+      vehicleName: document.getElementById('assign-vname')?.value.trim(),
+      vehicleNumber: document.getElementById('assign-vnum')?.value.trim(),
+      assignedHub: document.getElementById('assign-hub')?.value.trim()
+    });
+    if (!res || !res.ok) {
+      showToast((res && res.error) || 'Role update failed.', 'error');
+      return;
     }
-
+    state = res.state || Store.loadState();
     closeModal();
     showToast(`${target.name} is now ${newRole.toUpperCase()}!`, 'success');
-    saveAndRender();
+    renderApp();
   };
 
-  window.deleteUserBySuperAdmin = function (userId) {
+  window.deleteUserBySuperAdmin = async function (userId) {
     const actor = getCurrentUser();
-    if (actor.role !== 'superadmin') return;
+    if (!actor || actor.role !== 'superadmin') return;
     const target = state.users.find(u => u.id === userId);
     if (!target || target.role === 'superadmin') return;
-    state.users = state.users.filter(u => u.id !== userId);
+    const res = await Store.superAdminDeleteUser(actor.id, userId);
+    if (!res || !res.ok) {
+      showToast((res && res.error) || 'Could not remove user.', 'error');
+      return;
+    }
+    state = res.state || Store.loadState();
     showToast(`Removed user ${target.name}.`, 'info');
-    saveAndRender();
+    renderApp();
   };
 
   window.openResetPinModal = function (userId) {
@@ -2385,22 +2489,26 @@
     focusIncompletePinOtp('reset-pin-val');
   };
 
-  window.confirmResetUserPin = function (e, userId) {
+  window.confirmResetUserPin = async function (e, userId) {
     e.preventDefault();
+    const actor = getCurrentUser();
     const target = state.users.find(u => u.id === userId);
     const newPin = (document.getElementById('reset-pin-val').value || '').trim();
-    if (!target) return;
+    if (!actor || actor.role !== 'superadmin' || !target) return;
     if (!/^\d{6}$/.test(newPin)) {
       showToast('Please enter all 6 digits of the new PIN.', 'error');
       focusIncompletePinOtp('reset-pin-val');
       return;
     }
-    target.password = newPin;
-    target.failedLoginAttempts = 0;
-    target.lockedUntil = null;
+    const res = await Store.superAdminResetPin(actor.id, target.id, newPin);
+    if (!res || !res.ok) {
+      showToast((res && res.error) || 'Could not reset PIN.', 'error');
+      return;
+    }
+    state = res.state || Store.loadState();
     closeModal();
     showToast(`Account unlocked and 6-digit PIN reset for ${target.name}!`, 'success');
-    saveAndRender();
+    renderApp();
   };
 
   // =========================================================
@@ -2706,20 +2814,21 @@
     `;
   }
 
-  window.handleSaveProfile = function (e) {
+  window.handleSaveProfile = async function (e) {
     e.preventDefault();
     const user = getCurrentUser();
     if (!user) return;
-    user.name = document.getElementById('prof-name').value.trim();
-    user.phone = document.getElementById('prof-phone').value.trim();
-    user.email = document.getElementById('prof-email').value.trim();
-    user.city = document.getElementById('prof-city').value.trim();
-    if (user.role === 'vendor') {
-      user.vehicleName = document.getElementById('prof-vname')?.value.trim() || user.vehicleName;
-      user.vehicleNumber = document.getElementById('prof-vnum')?.value.trim() || user.vehicleNumber;
-    }
+    const res = await Store.updateMyProfile(user.id, {
+      name: document.getElementById('prof-name').value.trim(),
+      phone: normalizePhone(document.getElementById('prof-phone').value.trim()) || user.phone,
+      email: document.getElementById('prof-email').value.trim(),
+      city: document.getElementById('prof-city').value.trim(),
+      vehicleName: user.role === 'vendor' ? (document.getElementById('prof-vname')?.value.trim() || user.vehicleName) : undefined,
+      vehicleNumber: user.role === 'vendor' ? (document.getElementById('prof-vnum')?.value.trim() || user.vehicleNumber) : undefined
+    });
+    if (res && res.state) state = res.state;
     showToast('Profile updated successfully!', 'success');
-    saveAndRender();
+    renderApp();
   };
 
   window.openDeleteProfileModal = function () {
@@ -2747,13 +2856,12 @@
     `;
   };
 
-  window.confirmDeleteProfile = function () {
+  window.confirmDeleteProfile = async function () {
     const user = getCurrentUser();
     if (!user) return;
-    state.users = state.users.filter(u => u.id !== user.id);
-    state.currentUserId = null;
+    const res = await Store.deleteMyProfile(user.id);
+    if (res && res.state) state = res.state;
     closeModal();
-    Store.saveState(state);
     showToast('Your profile has been deleted.', 'info');
     renderApp();
   };
@@ -2907,7 +3015,9 @@
       }
     });
     document.querySelectorAll('[data-cloud-label]').forEach(lbl => {
-      if (s.connected) {
+      if (s.connected && s.mode === 'supabase') {
+        lbl.textContent = 'Supabase Live';
+      } else if (s.connected) {
         lbl.textContent = 'Firebase Live';
       } else if (s.connecting) {
         lbl.textContent = 'Connecting DB...';
@@ -2938,8 +3048,27 @@
     return (result.apiKey && result.projectId) ? result : null;
   }
 
+  window.switchDbSetupTab = function (provider) {
+    const sbPanel = document.getElementById('db-panel-supabase');
+    const fbPanel = document.getElementById('db-panel-firebase');
+    const sbBtn = document.getElementById('db-tab-supabase');
+    const fbBtn = document.getElementById('db-tab-firebase');
+    if (provider === 'supabase') {
+      sbPanel?.classList.remove('hidden');
+      fbPanel?.classList.add('hidden');
+      if (sbBtn) sbBtn.className = 'py-2 rounded-xl text-xs font-bold bg-brand-blue text-white shadow';
+      if (fbBtn) fbBtn.className = 'py-2 rounded-xl text-xs font-bold text-slate-600 hover:text-brand-blue';
+    } else {
+      sbPanel?.classList.add('hidden');
+      fbPanel?.classList.remove('hidden');
+      if (fbBtn) fbBtn.className = 'py-2 rounded-xl text-xs font-bold bg-brand-blue text-white shadow';
+      if (sbBtn) sbBtn.className = 'py-2 rounded-xl text-xs font-bold text-slate-600 hover:text-brand-blue';
+    }
+  };
+
   window.openFirebaseSetupModal = function () {
     const status = Store.getCloudStatus ? Store.getCloudStatus() : { mode: 'local', connected: false };
+    const isFb = status.mode === 'firestore';
     const modalRoot = document.getElementById('modal-root');
     const modalCard = document.getElementById('modal-card');
     modalRoot.classList.remove('hidden');
@@ -2948,8 +3077,8 @@
     modalCard.innerHTML = `
       <div class="flex items-start justify-between gap-2 mb-4">
         <div>
-          <span class="text-[11px] font-bold uppercase tracking-wider text-brand-blue">Permanent Cloud Storage</span>
-          <h3 class="font-display font-bold text-xl text-brand-blueDeep">Firebase Cloud Firestore</h3>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-brand-blue">Permanent Cloud Database</span>
+          <h3 class="font-display font-bold text-xl text-brand-blueDeep">Connect Live Database</h3>
         </div>
         <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-blue-50 text-brand-blueDeep flex items-center justify-center">
           <i class="fa-solid fa-xmark"></i>
@@ -2965,14 +3094,52 @@
       }">
         ${
           status.connected
-            ? `<strong>Connected Live</strong> to Firestore project <code>${escapeHtml(status.projectId)}</code>. All users, rides, bookings, and parcels sync permanently across devices.`
+            ? `<strong>Connected Live (${status.mode === 'supabase' ? 'Supabase PostgreSQL' : 'Firebase Firestore'})</strong>: <code>${escapeHtml(status.projectId)}</code>. All data persists permanently across devices.`
             : status.error
-            ? `<strong>Connection Issue (${escapeHtml(status.projectId || 'Firebase')}):</strong> ${escapeHtml(status.error)}`
-            : `Currently running on <strong>Local Browser Storage</strong>. Paste your Firebase <code>firebaseConfig</code> below to switch this browser to permanent Cloud Firestore immediately (or commit it in <code>firebase-config.js</code> for all users).`
+            ? `<strong>Connection Issue (${escapeHtml(status.projectId || 'Cloud DB')}):</strong> ${escapeHtml(status.error)}`
+            : `Currently running on <strong>Local Browser Storage</strong>. Connect <strong>Supabase PostgreSQL</strong> below (or commit credentials in <code>supabase-config.js</code> for all users).`
         }
       </div>
 
-      <form onsubmit="handleConnectFirebase(event)" class="space-y-3">
+      <div class="grid grid-cols-2 p-1 rounded-2xl bg-blue-50 border border-blue-100 mb-4">
+        <button id="db-tab-supabase" type="button" onclick="switchDbSetupTab('supabase')"
+          class="py-2 rounded-xl text-xs font-bold ${!isFb ? 'bg-brand-blue text-white shadow' : 'text-slate-600 hover:text-brand-blue'}">
+          Supabase (PostgreSQL)
+        </button>
+        <button id="db-tab-firebase" type="button" onclick="switchDbSetupTab('firebase')"
+          class="py-2 rounded-xl text-xs font-bold ${isFb ? 'bg-brand-blue text-white shadow' : 'text-slate-600 hover:text-brand-blue'}">
+          Firebase (Firestore)
+        </button>
+      </div>
+
+      <form id="db-panel-supabase" onsubmit="handleConnectSupabase(event)" class="space-y-3 ${isFb ? 'hidden' : ''}">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Supabase Project URL</label>
+          <input id="sb-url-input" type="url" required placeholder="https://your-project.supabase.co"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-xs font-mono text-slate-900">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Supabase <code>anon</code> Public Key</label>
+          <textarea id="sb-anon-input" rows="3" required placeholder="eyJhbGciOi..."
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-xs font-mono text-slate-900"></textarea>
+        </div>
+        <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+          <input id="sb-edge-otp" type="checkbox" class="accent-blue-600 w-4 h-4">
+          Use deployed <code>send-otp</code> Edge Function for live SMS OTP
+        </label>
+        <div class="flex items-center gap-2">
+          <button type="submit" class="flex-1 py-3 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider">
+            Connect Supabase DB
+          </button>
+          ${status.hasOverride ? `
+            <button type="button" onclick="handleDisconnectFirebaseOverride()" class="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-bold text-xs">
+              Disconnect
+            </button>
+          ` : ''}
+        </div>
+      </form>
+
+      <form id="db-panel-firebase" onsubmit="handleConnectFirebase(event)" class="space-y-3 ${!isFb ? 'hidden' : ''}">
         <div>
           <label class="block text-xs font-semibold text-slate-700 mb-1">Paste <code>firebaseConfig</code> (JSON or JS snippet from Firebase Console)</label>
           <textarea id="fb-config-input" rows="6" placeholder='{
@@ -2996,12 +3163,36 @@
         </div>
       </form>
       <div class="mt-4 pt-3 border-t border-blue-100 flex items-center justify-between gap-2 text-[11px] text-slate-600">
-        <span>Have old test data in Firestore?</span>
+        <span>Need to clear old rides/bookings?</span>
         <button type="button" onclick="handleResetDemo()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 text-slate-700 hover:text-rose-700 font-bold">
           Clear &amp; Start Fresh
         </button>
       </div>
     `;
+  };
+
+  window.handleConnectSupabase = async function (e) {
+    e.preventDefault();
+    const url = (document.getElementById('sb-url-input')?.value || '').trim();
+    const anonKey = (document.getElementById('sb-anon-input')?.value || '').trim();
+    const useEdgeFunctionOtp = Boolean(document.getElementById('sb-edge-otp')?.checked);
+    if (!url || !anonKey) {
+      showToast('Please enter both Supabase Project URL and anon public key.', 'error');
+      return;
+    }
+    closeModal();
+    showToast('Connecting to Supabase PostgreSQL...', 'info');
+    try {
+      await Store.setSupabaseConfigOverride({ url, anonKey, useEdgeFunctionOtp });
+      const st = Store.getCloudStatus();
+      if (st.connected) {
+        showToast(`Connected live to Supabase (${st.projectId})!`, 'success');
+      } else if (st.error) {
+        showToast(`Supabase error: ${st.error}`, 'error');
+      }
+    } catch (err) {
+      showToast(err && err.message ? err.message : 'Failed to connect Supabase.', 'error');
+    }
   };
 
   window.handleConnectFirebase = async function (e) {

@@ -107,8 +107,13 @@
 
   const SESSION_USER_KEY = 'dailycab_session_user_id';
   const FIREBASE_OVERRIDE_KEY = 'dailycab_firebase_config_override';
+  const SUPABASE_OVERRIDE_KEY = 'dailycab_supabase_config_override';
+  const LOCAL_OTP_KEY = 'dailycab_local_otps_v1';
 
   let firestoreDb = null;
+  let supabaseClient = null;
+  let supabaseChannel = null;
+  let supabasePollTimer = null;
   let initialCloudHydrated = false;
   let activeCloudState = null;
   let cloudUnsubscribers = [];
@@ -130,8 +135,120 @@
     backendConfig: ''
   };
 
+  const SB_FIELD_MAPS = {
+    rides: {
+      id: 'id',
+      adminId: 'admin_id',
+      date: 'date',
+      departureTime: 'departure_time',
+      source: 'source',
+      destination: 'destination',
+      vehicleName: 'vehicle_name',
+      capacity: 'capacity',
+      pricePerSeat: 'price_per_seat',
+      parcelEnabled: 'parcel_enabled',
+      notes: 'notes'
+    },
+    seatBookings: {
+      id: 'id',
+      rideId: 'ride_id',
+      passengerId: 'passenger_id',
+      passengerName: 'passenger_name',
+      passengerPhone: 'passenger_phone',
+      seats: 'seats',
+      pickupPoint: 'pickup_point',
+      dropPoint: 'drop_point',
+      preferredTime: 'preferred_time',
+      unitPrice: 'unit_price',
+      totalAmount: 'total_amount',
+      paymentMethod: 'payment_method',
+      paymentStatus: 'payment_status',
+      gatewayReference: 'gateway_reference',
+      status: 'status',
+      vendorId: 'vendor_id',
+      vendorStatus: 'vendor_status',
+      vendorSettlementToAdmin: 'vendor_settlement_to_admin',
+      adminNote: 'admin_note',
+      createdAt: 'created_at'
+    },
+    parcelBookings: {
+      id: 'id',
+      rideId: 'ride_id',
+      passengerId: 'passenger_id',
+      senderName: 'sender_name',
+      senderPhone: 'sender_phone',
+      receiverName: 'receiver_name',
+      receiverPhone: 'receiver_phone',
+      source: 'source',
+      destination: 'destination',
+      parcelType: 'parcel_type',
+      parcelCategory: 'parcel_category',
+      weightId: 'weight_id',
+      weightLabel: 'weight_label',
+      probableMin: 'probable_min',
+      probableMax: 'probable_max',
+      finalAmount: 'final_amount',
+      status: 'status',
+      vendorId: 'vendor_id',
+      adminNote: 'admin_note',
+      createdAt: 'created_at'
+    },
+    backendConfig: {
+      bookingRules: 'booking_rules',
+      parcelRules: 'parcel_rules',
+      parcelWeights: 'parcel_weights',
+      parcelTypes: 'parcel_types',
+      parcelCategories: 'parcel_categories',
+      alternativeTravelBaselinePerTrip: 'alternative_travel_baseline_per_trip',
+      popularCities: 'popular_cities'
+    }
+  };
+
+  function mapToDb(obj, map) {
+    const out = {};
+    Object.keys(map).forEach(jsKey => {
+      if (obj[jsKey] !== undefined) out[map[jsKey]] = obj[jsKey];
+    });
+    return out;
+  }
+
+  function mapFromDb(row, map) {
+    const out = {};
+    Object.keys(map).forEach(jsKey => {
+      const dbKey = map[jsKey];
+      if (row[dbKey] !== undefined) out[jsKey] = row[dbKey];
+    });
+    return out;
+  }
+
+  function normalizePhone(val) {
+    const digits = String(val || '').replace(/\D/g, '');
+    if (digits.length > 10 && digits.startsWith('91')) return digits.slice(-10);
+    if (digits.length === 11 && digits.startsWith('0')) return digits.slice(1);
+    return digits;
+  }
+
   function cleanForFirestore(obj) {
     return JSON.parse(JSON.stringify(obj));
+  }
+
+  function getSupabaseConfig() {
+    const fileCfg = window.DAILYCAB_SUPABASE_CONFIG;
+    if (fileCfg && fileCfg.url && fileCfg.anonKey) {
+      return { config: fileCfg, hasOverride: false };
+    }
+    try {
+      const raw = localStorage.getItem(SUPABASE_OVERRIDE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.url && parsed.anonKey) {
+          return { config: parsed, hasOverride: true };
+        }
+      }
+    } catch (e) {
+      // Ignore malformed override JSON
+    }
+    return { config: null, hasOverride: false };
   }
 
   function getFirebaseConfig() {
@@ -282,6 +399,135 @@
     }
   }
 
+  function mergeUserIntoState(targetState, userObj) {
+    if (!targetState || !userObj || !userObj.id) return;
+    const idx = (targetState.users || []).findIndex(u => u.id === userObj.id);
+    if (idx >= 0) targetState.users[idx] = userObj;
+    else targetState.users.unshift(userObj);
+  }
+
+  async function commitSupabaseDiff(nextState, replaceAll = false) {
+    if (!supabaseClient || (!initialCloudHydrated && !replaceAll)) return;
+    try {
+      const tableMap = [
+        { col: 'rides', table: 'rides' },
+        { col: 'seatBookings', table: 'seat_bookings' },
+        { col: 'parcelBookings', table: 'parcel_bookings' }
+      ];
+
+      for (const entry of tableMap) {
+        const nextMap = {};
+        const upserts = [];
+        (nextState[entry.col] || []).forEach(item => {
+          if (!item || !item.id) return;
+          const dbRow = mapToDb(item, SB_FIELD_MAPS[entry.col]);
+          const serialized = JSON.stringify(dbRow);
+          nextMap[item.id] = serialized;
+          if (replaceAll || cloudSnapshot[entry.col][item.id] !== serialized) {
+            upserts.push(dbRow);
+          }
+        });
+
+        const deletedIds = Object.keys(cloudSnapshot[entry.col]).filter(oldId => !nextMap[oldId]);
+        cloudSnapshot[entry.col] = nextMap;
+
+        if (upserts.length > 0) {
+          const { error } = await supabaseClient.from(entry.table).upsert(upserts);
+          if (error) throw error;
+        }
+        if (deletedIds.length > 0) {
+          const { error } = await supabaseClient.from(entry.table).delete().in('id', deletedIds);
+          if (error) throw error;
+        }
+      }
+
+      const cfgRow = { id: 1, ...mapToDb(nextState.backendConfig || {}, SB_FIELD_MAPS.backendConfig) };
+      const cfgSerialized = JSON.stringify(cfgRow);
+      if (replaceAll || cloudSnapshot.backendConfig !== cfgSerialized) {
+        const { error } = await supabaseClient.from('backend_config').upsert(cfgRow);
+        if (error) throw error;
+        cloudSnapshot.backendConfig = cfgSerialized;
+      }
+
+      cloudStatus.error = '';
+    } catch (err) {
+      cloudStatus.error = err && err.message ? err.message : 'Supabase write failed';
+      if (typeof onCloudChangeCallback === 'function') {
+        onCloudChangeCallback(activeCloudState || nextState, getCloudStatus());
+      }
+    }
+  }
+
+  async function loadSupabaseSnapshot(silent = false) {
+    if (!supabaseClient) return;
+    try {
+      const sessionUid = getSavedSessionUserId();
+      const [ridesRes, seatRes, parcelRes, cfgRes, vendorsRes, sessionRes] = await Promise.all([
+        supabaseClient.from('rides').select('*'),
+        supabaseClient.from('seat_bookings').select('*'),
+        supabaseClient.from('parcel_bookings').select('*'),
+        supabaseClient.from('backend_config').select('*').eq('id', 1).maybeSingle(),
+        supabaseClient.rpc('dailycab_list_vendors_public'),
+        sessionUid ? supabaseClient.rpc('dailycab_get_session_user', { p_user_id: sessionUid }) : Promise.resolve({ data: null })
+      ]);
+
+      if (ridesRes.error) throw ridesRes.error;
+      if (seatRes.error) throw seatRes.error;
+      if (parcelRes.error) throw parcelRes.error;
+
+      const nextState = createSeedState();
+      nextState.users = [];
+      nextState.rides = (ridesRes.data || []).map(r => mapFromDb(r, SB_FIELD_MAPS.rides));
+      nextState.seatBookings = (seatRes.data || []).map(b => mapFromDb(b, SB_FIELD_MAPS.seatBookings));
+      nextState.parcelBookings = (parcelRes.data || []).map(p => mapFromDb(p, SB_FIELD_MAPS.parcelBookings));
+      if (cfgRes.data) {
+        nextState.backendConfig = mapFromDb(cfgRes.data, SB_FIELD_MAPS.backendConfig);
+      }
+
+      const vendorList = Array.isArray(vendorsRes.data) ? vendorsRes.data : [];
+      vendorList.forEach(v => mergeUserIntoState(nextState, v));
+
+      let currentUser = sessionRes && sessionRes.data && sessionRes.data.ok ? sessionRes.data.user : null;
+      if (currentUser) {
+        mergeUserIntoState(nextState, currentUser);
+        if (currentUser.role === 'superadmin') {
+          const allUsersRes = await supabaseClient.rpc('dailycab_superadmin_list_users', { p_actor_id: currentUser.id });
+          if (allUsersRes.data && allUsersRes.data.ok && Array.isArray(allUsersRes.data.users)) {
+            nextState.users = allUsersRes.data.users;
+          }
+        }
+        nextState.currentUserId = currentUser.id;
+      } else {
+        if (sessionUid) saveSessionUserId(null);
+        nextState.currentUserId = null;
+      }
+
+      const snap = { users: {}, rides: {}, seatBookings: {}, parcelBookings: {}, backendConfig: '' };
+      snap.rides = Object.fromEntries(nextState.rides.map(r => [r.id, JSON.stringify(mapToDb(r, SB_FIELD_MAPS.rides))]));
+      snap.seatBookings = Object.fromEntries(nextState.seatBookings.map(b => [b.id, JSON.stringify(mapToDb(b, SB_FIELD_MAPS.seatBookings))]));
+      snap.parcelBookings = Object.fromEntries(nextState.parcelBookings.map(p => [p.id, JSON.stringify(mapToDb(p, SB_FIELD_MAPS.parcelBookings))]));
+      snap.backendConfig = JSON.stringify({ id: 1, ...mapToDb(nextState.backendConfig, SB_FIELD_MAPS.backendConfig) });
+      cloudSnapshot = snap;
+
+      activeCloudState = nextState;
+      initialCloudHydrated = true;
+      cloudStatus.connected = true;
+      cloudStatus.connecting = false;
+      cloudStatus.error = '';
+
+      if (!silent && typeof onCloudChangeCallback === 'function') {
+        onCloudChangeCallback(activeCloudState, getCloudStatus());
+      }
+    } catch (err) {
+      cloudStatus.connected = false;
+      cloudStatus.connecting = false;
+      cloudStatus.error = err && err.message ? err.message : 'Unable to sync with Supabase.';
+      if (typeof onCloudChangeCallback === 'function') {
+        onCloudChangeCallback(loadState(), getCloudStatus());
+      }
+    }
+  }
+
   function saveState(state) {
     saveSessionUserId(state ? state.currentUserId : null);
     try {
@@ -289,7 +535,10 @@
     } catch (e) {
       // Ignore quota errors
     }
-    if (firestoreDb && initialCloudHydrated) {
+    if (supabaseClient && initialCloudHydrated) {
+      activeCloudState = state;
+      commitSupabaseDiff(state, false);
+    } else if (firestoreDb && initialCloudHydrated) {
       activeCloudState = state;
       commitFirestoreDiff(state, false);
     }
@@ -303,7 +552,10 @@
     } catch (e) {
       // Ignore quota errors
     }
-    if (firestoreDb && initialCloudHydrated) {
+    if (supabaseClient && initialCloudHydrated) {
+      activeCloudState = seed;
+      commitSupabaseDiff(seed, true);
+    } else if (firestoreDb && initialCloudHydrated) {
       activeCloudState = seed;
       commitFirestoreDiff(seed, true);
     }
@@ -319,9 +571,72 @@
       try { unsub(); } catch (e) {}
     });
     cloudUnsubscribers = [];
+    if (supabaseChannel && supabaseClient) {
+      try { supabaseClient.removeChannel(supabaseChannel); } catch (e) {}
+      supabaseChannel = null;
+    }
+    if (supabasePollTimer) {
+      clearInterval(supabasePollTimer);
+      supabasePollTimer = null;
+    }
     initialCloudHydrated = false;
     firestoreDb = null;
+    supabaseClient = null;
+    activeCloudState = null;
 
+    // 1. Check Supabase configuration first
+    const sb = getSupabaseConfig();
+    if (sb.config) {
+      let projectName = sb.config.url;
+      try {
+        projectName = new URL(sb.config.url).hostname.split('.')[0];
+      } catch (e) {}
+
+      if (!window.supabase || typeof window.supabase.createClient !== 'function') {
+        cloudStatus = {
+          mode: 'local',
+          connected: false,
+          connecting: false,
+          projectId: projectName,
+          error: 'Supabase SDK failed to load.',
+          hasOverride: sb.hasOverride
+        };
+        if (onCloudChangeCallback) onCloudChangeCallback(loadState(), getCloudStatus());
+        return getCloudStatus();
+      }
+
+      cloudStatus = {
+        mode: 'supabase',
+        connected: false,
+        connecting: true,
+        projectId: projectName,
+        error: '',
+        hasOverride: sb.hasOverride
+      };
+      if (onCloudChangeCallback) onCloudChangeCallback(loadState(), getCloudStatus());
+
+      supabaseClient = window.supabase.createClient(sb.config.url, sb.config.anonKey);
+      await loadSupabaseSnapshot(false);
+
+      if (cloudStatus.connected) {
+        supabaseChannel = supabaseClient
+          .channel('dailycab-public-sync')
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'rides' }, () => loadSupabaseSnapshot(false))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'seat_bookings' }, () => loadSupabaseSnapshot(false))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'parcel_bookings' }, () => loadSupabaseSnapshot(false))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'backend_config' }, () => loadSupabaseSnapshot(false))
+          .subscribe();
+
+        supabasePollTimer = setInterval(() => {
+          if (document.visibilityState === 'visible') {
+            loadSupabaseSnapshot(false);
+          }
+        }, 15000);
+      }
+      return getCloudStatus();
+    }
+
+    // 2. Otherwise check Firebase Cloud Firestore
     const { config, hasOverride } = getFirebaseConfig();
     if (!config || !window.firebase || typeof window.firebase.firestore !== 'function') {
       cloudStatus = {
@@ -447,6 +762,18 @@
     return { ...cloudStatus };
   }
 
+  function setSupabaseConfigOverride(configObj) {
+    if (!configObj || !configObj.url || !configObj.anonKey) {
+      throw new Error('Supabase config must include Project URL and anon public key.');
+    }
+    localStorage.setItem(SUPABASE_OVERRIDE_KEY, JSON.stringify({
+      url: String(configObj.url).trim().replace(/\/+$/, ''),
+      anonKey: String(configObj.anonKey).trim(),
+      useEdgeFunctionOtp: Boolean(configObj.useEdgeFunctionOtp)
+    }));
+    return initCloudSync(onCloudChangeCallback);
+  }
+
   function setFirebaseConfigOverride(configObj) {
     if (!configObj || !configObj.apiKey || !configObj.projectId) {
       throw new Error('Firebase config must include at least apiKey and projectId.');
@@ -455,9 +782,367 @@
     return initCloudSync(onCloudChangeCallback);
   }
 
-  function clearFirebaseConfigOverride() {
+  function clearCloudConfigOverrides() {
+    localStorage.removeItem(SUPABASE_OVERRIDE_KEY);
     localStorage.removeItem(FIREBASE_OVERRIDE_KEY);
     return initCloudSync(onCloudChangeCallback);
+  }
+
+  // =========================================================
+  // MOBILE OTP VERIFICATION & AUTH ACTIONS (Supabase RPC + Local/Firebase Fallback)
+  // =========================================================
+  function loadLocalOtps() {
+    try {
+      return JSON.parse(sessionStorage.getItem(LOCAL_OTP_KEY) || '{}');
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveLocalOtps(map) {
+    try {
+      sessionStorage.setItem(LOCAL_OTP_KEY, JSON.stringify(map));
+    } catch (e) {}
+  }
+
+  async function requestMobileOtp(rawPhone) {
+    const phone = normalizePhone(rawPhone);
+    if (!/^\d{10}$/.test(phone)) {
+      return { ok: false, error: 'Mobile number must be exactly 10 digits.' };
+    }
+
+    if (supabaseClient) {
+      const { config } = getSupabaseConfig();
+      if (config && config.useEdgeFunctionOtp) {
+        const res = await fetch(`${config.url}/functions/v1/send-otp`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            apikey: config.anonKey,
+            Authorization: `Bearer ${config.anonKey}`
+          },
+          body: JSON.stringify({ phone })
+        });
+        return await res.json();
+      }
+      const { data, error } = await supabaseClient.rpc('dailycab_request_phone_otp', { p_phone: phone });
+      if (error) return { ok: false, error: error.message };
+      return data;
+    }
+
+    const currentState = loadState();
+    if ((currentState.users || []).some(u => normalizePhone(u.phone) === phone)) {
+      return { ok: false, error: 'This mobile number is already registered. Please sign in.' };
+    }
+    const otps = loadLocalOtps();
+    const prev = otps[phone];
+    const now = Date.now();
+    if (prev && prev.lastSentAt && now - prev.lastSentAt < 30000) {
+      const wait = Math.max(1, Math.ceil((30000 - (now - prev.lastSentAt)) / 1000));
+      return { ok: false, error: `Please wait ${wait} second(s) before requesting another OTP.` };
+    }
+    const otp = String(Math.floor(100000 + Math.random() * 900000));
+    otps[phone] = { otp, expiresAt: now + 5 * 60 * 1000, attempts: 0, lastSentAt: now, token: null };
+    saveLocalOtps(otps);
+    return { ok: true, phone, expires_in: 300, test_otp: otp };
+  }
+
+  async function verifyMobileOtp(rawPhone, rawOtp) {
+    const phone = normalizePhone(rawPhone);
+    const otp = String(rawOtp || '').replace(/\D/g, '');
+    if (!/^\d{10}$/.test(phone) || !/^\d{6}$/.test(otp)) {
+      return { ok: false, error: 'Enter a valid 10-digit mobile number and 6-digit OTP.' };
+    }
+
+    if (supabaseClient) {
+      const { data, error } = await supabaseClient.rpc('dailycab_verify_phone_otp', { p_phone: phone, p_otp: otp });
+      if (error) return { ok: false, error: error.message };
+      return data;
+    }
+
+    const otps = loadLocalOtps();
+    const rec = otps[phone];
+    if (!rec) return { ok: false, error: 'No OTP requested for this mobile number. Click Send OTP first.' };
+    if (Date.now() > rec.expiresAt) return { ok: false, error: 'OTP expired. Please request a new OTP.' };
+    if (rec.attempts >= 5) return { ok: false, error: 'Too many wrong OTP attempts. Request a new OTP.' };
+    if (rec.otp !== otp) {
+      rec.attempts += 1;
+      saveLocalOtps(otps);
+      return { ok: false, error: `Incorrect OTP. ${Math.max(0, 5 - rec.attempts)} attempt(s) remaining.` };
+    }
+    rec.token = `vrf_${phone}_${Math.random().toString(36).slice(2, 10)}`;
+    saveLocalOtps(otps);
+    return { ok: true, phone, verification_token: rec.token };
+  }
+
+  async function authLogin(rawIdentifier, pin) {
+    if (supabaseClient) {
+      const { data, error } = await supabaseClient.rpc('dailycab_login', {
+        p_identifier: rawIdentifier,
+        p_pin: pin
+      });
+      if (error) return { ok: false, error: error.message };
+      if (!data || !data.ok) return data || { ok: false, error: 'Login failed.' };
+      saveSessionUserId(data.user.id);
+      await loadSupabaseSnapshot(true);
+      return { ok: true, user: data.user, state: loadState() };
+    }
+
+    const currentState = loadState();
+    const raw = String(rawIdentifier || '').trim();
+    const identifier = raw.toLowerCase();
+    const identifierPhone = normalizePhone(raw);
+    const user = (currentState.users || []).find(u => {
+      const uEmail = String(u.email || '').trim().toLowerCase();
+      const uPhone = normalizePhone(u.phone);
+      return uEmail === identifier || (identifierPhone && uPhone === identifierPhone) || String(u.phone || '').trim().toLowerCase() === identifier;
+    });
+    if (!user) {
+      return { ok: false, error: 'Account not found. Check your mobile number/email or create a new account.' };
+    }
+    const now = Date.now();
+    if (user.lockedUntil && user.lockedUntil > now) {
+      const mins = Math.max(1, Math.ceil((user.lockedUntil - now) / 60000));
+      return { ok: false, locked: true, error: `Too many wrong PIN attempts. Account locked for ${mins} minute(s). Contact Super Admin to unlock.` };
+    }
+    if (user.password !== pin) {
+      user.failedLoginAttempts = (user.failedLoginAttempts || 0) + 1;
+      if (user.failedLoginAttempts >= 5) {
+        user.lockedUntil = now + 15 * 60 * 1000;
+        saveState(currentState);
+        return { ok: false, locked: true, error: 'Account locked for 15 minutes after 5 failed PIN attempts.' };
+      }
+      const remaining = 5 - user.failedLoginAttempts;
+      saveState(currentState);
+      return { ok: false, error: `Invalid 6-digit PIN. ${remaining} attempt(s) remaining before 15-minute lock.` };
+    }
+    user.failedLoginAttempts = 0;
+    user.lockedUntil = null;
+    currentState.currentUserId = user.id;
+    saveState(currentState);
+    return { ok: true, user, state: currentState };
+  }
+
+  async function authRegister(payload) {
+    const phone = normalizePhone(payload.phone);
+    const email = String(payload.email || '').trim().toLowerCase();
+    const name = String(payload.name || '').trim();
+    const city = String(payload.city || '').trim();
+    const pin = String(payload.pin || '').trim();
+
+    if (supabaseClient) {
+      const { data, error } = await supabaseClient.rpc('dailycab_register', {
+        p_name: name,
+        p_phone: phone,
+        p_email: email,
+        p_city: city,
+        p_pin: pin,
+        p_verification_token: payload.verificationToken || ''
+      });
+      if (error) return { ok: false, error: error.message };
+      if (!data || !data.ok) return data || { ok: false, error: 'Registration failed.' };
+      saveSessionUserId(data.user.id);
+      await loadSupabaseSnapshot(true);
+      return { ok: true, user: data.user, state: loadState() };
+    }
+
+    const otps = loadLocalOtps();
+    const otpRec = otps[phone];
+    if (!otpRec || !otpRec.token || otpRec.token !== payload.verificationToken) {
+      return { ok: false, error: 'Please verify your 10-digit mobile number with OTP first.' };
+    }
+    const currentState = loadState();
+    if ((currentState.users || []).some(u => normalizePhone(u.phone) === phone || String(u.email || '').toLowerCase() === email)) {
+      return { ok: false, error: 'An account with this mobile number or email already exists. Please sign in instead.' };
+    }
+    const newUser = {
+      id: generateId('usr'),
+      role: 'passenger',
+      name,
+      phone,
+      email,
+      password: pin,
+      phoneVerified: true,
+      failedLoginAttempts: 0,
+      lockedUntil: null,
+      city,
+      createdAt: getOffsetDate(0)
+    };
+    currentState.users.push(newUser);
+    currentState.currentUserId = newUser.id;
+    delete otps[phone];
+    saveLocalOtps(otps);
+    saveState(currentState);
+    return { ok: true, user: newUser, state: currentState };
+  }
+
+  async function superAdminCreateUser(actorId, payload) {
+    const phone = normalizePhone(payload.phone);
+    if (supabaseClient) {
+      const { data, error } = await supabaseClient.rpc('dailycab_superadmin_create_user', {
+        p_actor_id: actorId,
+        p_role: payload.role,
+        p_name: payload.name,
+        p_phone: phone,
+        p_email: payload.email,
+        p_city: payload.city,
+        p_pin: payload.pin,
+        p_vehicle_name: payload.vehicleName || null,
+        p_vehicle_number: payload.vehicleNumber || null,
+        p_assigned_hub: payload.assignedHub || null
+      });
+      if (error) return { ok: false, error: error.message };
+      if (!data || !data.ok) return data || { ok: false, error: 'Failed to create user.' };
+      await loadSupabaseSnapshot(true);
+      return { ok: true, user: data.user, state: loadState() };
+    }
+
+    const currentState = loadState();
+    const actor = currentState.users.find(u => u.id === actorId);
+    if (!actor || actor.role !== 'superadmin') return { ok: false, error: 'Only Super Admin can manage users.' };
+    const email = String(payload.email || '').trim().toLowerCase();
+    if (currentState.users.some(u => normalizePhone(u.phone) === phone || u.email.toLowerCase() === email)) {
+      return { ok: false, error: 'A user with this mobile number or email already exists.' };
+    }
+    const created = {
+      id: generateId('usr'),
+      role: payload.role,
+      name: payload.name,
+      phone,
+      email,
+      password: payload.pin,
+      phoneVerified: true,
+      failedLoginAttempts: 0,
+      lockedUntil: null,
+      city: payload.city,
+      createdAt: getOffsetDate(0)
+    };
+    if (payload.role === 'vendor') {
+      created.vehicleName = payload.vehicleName || 'AC Cab';
+      created.vehicleNumber = payload.vehicleNumber || 'MH 17 XX 0000';
+      created.availableDates = [getOffsetDate(0), getOffsetDate(1), getOffsetDate(2)];
+      created.seatRateToAdmin = 120;
+    } else if (payload.role === 'helper') {
+      created.assignedHub = payload.assignedHub || `${payload.city} Hub`;
+    }
+    currentState.users.unshift(created);
+    saveState(currentState);
+    return { ok: true, user: created, state: currentState };
+  }
+
+  async function superAdminAssignRole(actorId, targetId, payload) {
+    if (supabaseClient) {
+      const { data, error } = await supabaseClient.rpc('dailycab_superadmin_assign_role', {
+        p_actor_id: actorId,
+        p_target_id: targetId,
+        p_role: payload.role,
+        p_vehicle_name: payload.vehicleName || null,
+        p_vehicle_number: payload.vehicleNumber || null,
+        p_assigned_hub: payload.assignedHub || null
+      });
+      if (error) return { ok: false, error: error.message };
+      if (!data || !data.ok) return data || { ok: false, error: 'Role assignment failed.' };
+      await loadSupabaseSnapshot(true);
+      return { ok: true, user: data.user, state: loadState() };
+    }
+
+    const currentState = loadState();
+    const target = currentState.users.find(u => u.id === targetId);
+    if (!target || target.role === 'superadmin') return { ok: false, error: 'User cannot be modified.' };
+    target.role = payload.role;
+    if (payload.role === 'vendor') {
+      target.vehicleName = payload.vehicleName || target.vehicleName || 'AC Cab';
+      target.vehicleNumber = payload.vehicleNumber || target.vehicleNumber || 'MH 17 XX 0000';
+      if (!Array.isArray(target.availableDates) || target.availableDates.length === 0) {
+        target.availableDates = [getOffsetDate(0), getOffsetDate(1), getOffsetDate(2)];
+      }
+      target.seatRateToAdmin = target.seatRateToAdmin || 120;
+    } else if (payload.role === 'helper') {
+      target.assignedHub = payload.assignedHub || target.assignedHub || `${target.city || 'Main'} Hub`;
+    }
+    saveState(currentState);
+    return { ok: true, user: target, state: currentState };
+  }
+
+  async function superAdminResetPin(actorId, targetId, newPin) {
+    if (supabaseClient) {
+      const { data, error } = await supabaseClient.rpc('dailycab_superadmin_reset_pin', {
+        p_actor_id: actorId,
+        p_target_id: targetId,
+        p_new_pin: newPin
+      });
+      if (error) return { ok: false, error: error.message };
+      if (!data || !data.ok) return data || { ok: false, error: 'Reset PIN failed.' };
+      await loadSupabaseSnapshot(true);
+      return { ok: true, user: data.user, state: loadState() };
+    }
+
+    const currentState = loadState();
+    const target = currentState.users.find(u => u.id === targetId);
+    if (!target) return { ok: false, error: 'User not found.' };
+    target.password = newPin;
+    target.failedLoginAttempts = 0;
+    target.lockedUntil = null;
+    saveState(currentState);
+    return { ok: true, user: target, state: currentState };
+  }
+
+  async function superAdminDeleteUser(actorId, targetId) {
+    if (supabaseClient) {
+      const { data, error } = await supabaseClient.rpc('dailycab_superadmin_delete_user', {
+        p_actor_id: actorId,
+        p_target_id: targetId
+      });
+      if (error) return { ok: false, error: error.message };
+      await loadSupabaseSnapshot(true);
+      return { ok: true, state: loadState() };
+    }
+
+    const currentState = loadState();
+    currentState.users = currentState.users.filter(u => u.id !== targetId || u.role === 'superadmin');
+    saveState(currentState);
+    return { ok: true, state: currentState };
+  }
+
+  async function updateMyProfile(userId, payload) {
+    if (supabaseClient) {
+      const { data, error } = await supabaseClient.rpc('dailycab_update_my_profile', {
+        p_user_id: userId,
+        p_name: payload.name,
+        p_phone: normalizePhone(payload.phone),
+        p_email: payload.email,
+        p_city: payload.city,
+        p_vehicle_name: payload.vehicleName || null,
+        p_vehicle_number: payload.vehicleNumber || null,
+        p_available_dates: payload.availableDates || null
+      });
+      if (error) return { ok: false, error: error.message };
+      await loadSupabaseSnapshot(true);
+      return { ok: true, state: loadState() };
+    }
+
+    const currentState = loadState();
+    const user = currentState.users.find(u => u.id === userId);
+    if (user) {
+      Object.assign(user, payload);
+      saveState(currentState);
+    }
+    return { ok: true, state: currentState };
+  }
+
+  async function deleteMyProfile(userId) {
+    if (supabaseClient) {
+      await supabaseClient.rpc('dailycab_delete_my_profile', { p_user_id: userId });
+      saveSessionUserId(null);
+      await loadSupabaseSnapshot(true);
+      return { ok: true, state: loadState() };
+    }
+
+    const currentState = loadState();
+    currentState.users = currentState.users.filter(u => u.id !== userId);
+    currentState.currentUserId = null;
+    saveState(currentState);
+    return { ok: true, state: currentState };
   }
 
   function generateId(prefix) {
@@ -535,8 +1220,20 @@
     resetDemoState,
     initCloudSync,
     getCloudStatus,
+    setSupabaseConfigOverride,
     setFirebaseConfigOverride,
-    clearFirebaseConfigOverride,
+    clearFirebaseConfigOverride: clearCloudConfigOverrides,
+    clearCloudConfigOverrides,
+    requestMobileOtp,
+    verifyMobileOtp,
+    authLogin,
+    authRegister,
+    superAdminCreateUser,
+    superAdminAssignRole,
+    superAdminResetPin,
+    superAdminDeleteUser,
+    updateMyProfile,
+    deleteMyProfile,
     generateId,
     getRideStats,
     calculateParcelPriceRange,
