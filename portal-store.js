@@ -814,13 +814,16 @@
     if (supabaseClient) {
       const { config } = getSupabaseConfig();
       if (config && config.useEdgeFunctionOtp) {
+        const headers = {
+          'Content-Type': 'application/json',
+          apikey: config.anonKey
+        };
+        if (config.anonKey && !String(config.anonKey).startsWith('sb_publishable_')) {
+          headers.Authorization = `Bearer ${config.anonKey}`;
+        }
         const res = await fetch(`${config.url}/functions/v1/send-otp`, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            apikey: config.anonKey,
-            Authorization: `Bearer ${config.anonKey}`
-          },
+          headers,
           body: JSON.stringify({ phone })
         });
         return await res.json();

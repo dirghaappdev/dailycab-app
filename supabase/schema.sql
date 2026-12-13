@@ -56,6 +56,9 @@ CREATE TABLE IF NOT EXISTS public.rides (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE INDEX IF NOT EXISTS idx_dc_rides_date ON public.rides (date);
+CREATE INDEX IF NOT EXISTS idx_dc_rides_admin_id ON public.rides (admin_id);
+
 CREATE TABLE IF NOT EXISTS public.seat_bookings (
   id TEXT PRIMARY KEY,
   ride_id TEXT NOT NULL,
@@ -79,6 +82,9 @@ CREATE TABLE IF NOT EXISTS public.seat_bookings (
   created_at TEXT NOT NULL DEFAULT ''
 );
 
+CREATE INDEX IF NOT EXISTS idx_dc_seat_bookings_ride_id ON public.seat_bookings (ride_id);
+CREATE INDEX IF NOT EXISTS idx_dc_seat_bookings_passenger_id ON public.seat_bookings (passenger_id);
+
 CREATE TABLE IF NOT EXISTS public.parcel_bookings (
   id TEXT PRIMARY KEY,
   ride_id TEXT NOT NULL,
@@ -101,6 +107,9 @@ CREATE TABLE IF NOT EXISTS public.parcel_bookings (
   admin_note TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL DEFAULT ''
 );
+
+CREATE INDEX IF NOT EXISTS idx_dc_parcel_bookings_ride_id ON public.parcel_bookings (ride_id);
+CREATE INDEX IF NOT EXISTS idx_dc_parcel_bookings_passenger_id ON public.parcel_bookings (passenger_id);
 
 CREATE TABLE IF NOT EXISTS public.backend_config (
   id INTEGER PRIMARY KEY DEFAULT 1,
@@ -130,6 +139,12 @@ ALTER TABLE public.seat_bookings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.parcel_bookings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.backend_config ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS dc_users_deny_all ON public.users;
+CREATE POLICY dc_users_deny_all ON public.users FOR ALL TO anon, authenticated USING (false) WITH CHECK (false);
+
+DROP POLICY IF EXISTS dc_phone_otps_deny_all ON public.phone_otps;
+CREATE POLICY dc_phone_otps_deny_all ON public.phone_otps FOR ALL TO anon, authenticated USING (false) WITH CHECK (false);
+
 DROP POLICY IF EXISTS dc_rides_all ON public.rides;
 CREATE POLICY dc_rides_all ON public.rides FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
 
@@ -147,6 +162,7 @@ CREATE OR REPLACE FUNCTION public._dc_user_json(u public.users)
 RETURNS JSONB
 LANGUAGE sql
 IMMUTABLE
+SET search_path = public, extensions
 AS $$
   SELECT jsonb_build_object(
     'id', u.id,
@@ -173,6 +189,7 @@ CREATE OR REPLACE FUNCTION public._dc_normalize_phone(raw_val TEXT)
 RETURNS TEXT
 LANGUAGE plpgsql
 IMMUTABLE
+SET search_path = public, extensions
 AS $$
 DECLARE
   digits TEXT;
@@ -192,7 +209,7 @@ CREATE OR REPLACE FUNCTION public.dailycab_seed_defaults()
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 BEGIN
   INSERT INTO public.users (id, role, name, phone, email, password_hash, city, phone_verified)
@@ -278,7 +295,7 @@ CREATE OR REPLACE FUNCTION public.dailycab_request_phone_otp(p_phone TEXT)
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_phone TEXT;
@@ -323,7 +340,7 @@ CREATE OR REPLACE FUNCTION public.dailycab_verify_phone_otp(p_phone TEXT, p_otp 
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_phone TEXT;
@@ -379,7 +396,7 @@ CREATE OR REPLACE FUNCTION public.dailycab_register(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_phone TEXT;
@@ -426,7 +443,7 @@ CREATE OR REPLACE FUNCTION public.dailycab_login(p_identifier TEXT, p_pin TEXT)
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_raw TEXT;
@@ -488,7 +505,7 @@ CREATE OR REPLACE FUNCTION public.dailycab_get_session_user(p_user_id TEXT)
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_user public.users;
@@ -506,7 +523,7 @@ CREATE OR REPLACE FUNCTION public.dailycab_list_vendors_public()
 RETURNS JSONB
 LANGUAGE sql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
   SELECT COALESCE(jsonb_agg(public._dc_user_json(u)), '[]'::jsonb)
   FROM public.users u
@@ -517,7 +534,7 @@ CREATE OR REPLACE FUNCTION public.dailycab_superadmin_list_users(p_actor_id TEXT
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_actor public.users;
@@ -548,7 +565,7 @@ CREATE OR REPLACE FUNCTION public.dailycab_superadmin_create_user(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_actor public.users;
@@ -612,7 +629,7 @@ CREATE OR REPLACE FUNCTION public.dailycab_superadmin_assign_role(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_actor public.users;
@@ -647,7 +664,7 @@ CREATE OR REPLACE FUNCTION public.dailycab_superadmin_reset_pin(p_actor_id TEXT,
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_actor public.users;
@@ -679,7 +696,7 @@ CREATE OR REPLACE FUNCTION public.dailycab_superadmin_delete_user(p_actor_id TEX
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_actor public.users;
@@ -706,7 +723,7 @@ CREATE OR REPLACE FUNCTION public.dailycab_update_my_profile(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
   v_user public.users;
@@ -733,13 +750,22 @@ CREATE OR REPLACE FUNCTION public.dailycab_delete_my_profile(p_user_id TEXT)
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 BEGIN
   DELETE FROM public.users WHERE id = p_user_id AND role <> 'superadmin';
   RETURN jsonb_build_object('ok', true);
 END;
 $$;
+
+-- Enable Realtime publication for live UI updates across devices
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.rides, public.seat_bookings, public.parcel_bookings, public.backend_config;
+EXCEPTION
+  WHEN duplicate_object THEN NULL;
+  WHEN OTHERS THEN NULL;
+END $$;
 
 -- Seed Super Admin + Default Config right away
 SELECT public.dailycab_seed_defaults();

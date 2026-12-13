@@ -9,7 +9,7 @@
  * DailyCab falls back cleanly to Firebase (if configured) or Local Browser DB.
  */
 window.DAILYCAB_SUPABASE_CONFIG = {
-  url: '',
-  anonKey: '',
-  useEdgeFunctionOtp: false
+  url: 'https://jhrhvwouiippxxceeylg.supabase.co',
+  anonKey: 'sb_publishable_wXZYGNjvTW6-7K02QhhuXA_VxnuVa5P',
+  useEdgeFunctionOtp: true
 };
