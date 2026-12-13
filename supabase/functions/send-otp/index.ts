@@ -1,14 +1,13 @@
 /**
  * Supabase Edge Function: send-otp
  * ------------------------------------------------------------------
- * Optional server-side SMS dispatcher for production +91 mobile OTPs.
- * Deploy with:
- *   supabase functions deploy send-otp --no-verify-jwt
+ * Server-side OTP generator & real-time SMS dispatcher for DailyCab Create Account.
  *
- * Configure ONE SMS gateway secret in Supabase Dashboard -> Edge Functions -> Secrets:
- *   - MSG91:    MSG91_AUTH_KEY, MSG91_TEMPLATE_ID
- *   - Fast2SMS: FAST2SMS_API_KEY
- *   - Twilio:   TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM
+ * Supported SMS gateways (set ONE provider's secrets in Supabase Edge Function Secrets):
+ *   1. Fast2SMS : FAST2SMS_API_KEY (optional: FAST2SMS_ROUTE='otp'|'q'|'dlt', FAST2SMS_SENDER_ID, FAST2SMS_MESSAGE_ID)
+ *   2. 2Factor  : TWOFACTOR_API_KEY (optional: TWOFACTOR_TEMPLATE_NAME)
+ *   3. MSG91    : MSG91_AUTH_KEY, MSG91_TEMPLATE_ID
+ *   4. Twilio   : TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM
  */
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -17,6 +16,111 @@ const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
+
+function jsonResponse(body: Record<string, unknown>, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
+async function dispatchSms(cleanPhone: string, otp: string): Promise<{ delivered: boolean; provider?: string; error?: string }> {
+  const fast2smsKey = Deno.env.get("FAST2SMS_API_KEY");
+  const twoFactorKey = Deno.env.get("TWOFACTOR_API_KEY");
+  const msg91Key = Deno.env.get("MSG91_AUTH_KEY");
+  const msg91Tpl = Deno.env.get("MSG91_TEMPLATE_ID");
+  const twilioSid = Deno.env.get("TWILIO_ACCOUNT_SID");
+  const twilioToken = Deno.env.get("TWILIO_AUTH_TOKEN");
+  const twilioFrom = Deno.env.get("TWILIO_FROM");
+
+  if (fast2smsKey) {
+    const route = Deno.env.get("FAST2SMS_ROUTE") || "otp";
+    const payload: Record<string, string> =
+      route === "dlt"
+        ? {
+            route: "dlt",
+            sender_id: Deno.env.get("FAST2SMS_SENDER_ID") || "DLYCAB",
+            message: Deno.env.get("FAST2SMS_MESSAGE_ID") || "",
+            variables_values: otp,
+            numbers: cleanPhone,
+          }
+        : route === "q"
+        ? {
+            route: "q",
+            message: `Your DailyCab verification OTP is ${otp}. Valid for 5 minutes.`,
+            numbers: cleanPhone,
+          }
+        : {
+            route: "otp",
+            variables_values: otp,
+            numbers: cleanPhone,
+          };
+
+    const res = await fetch("https://www.fast2sms.com/dev/bulkV2", {
+      method: "POST",
+      headers: { authorization: fast2smsKey, "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.return === false) {
+      return { delivered: false, provider: "fast2sms", error: data.message?.[0] || data.message || `Fast2SMS HTTP ${res.status}` };
+    }
+    return { delivered: true, provider: "fast2sms" };
+  }
+
+  if (twoFactorKey) {
+    const tpl = Deno.env.get("TWOFACTOR_TEMPLATE_NAME");
+    const url = tpl
+      ? `https://2factor.in/API/V1/${encodeURIComponent(twoFactorKey)}/SMS/+91${cleanPhone}/${encodeURIComponent(otp)}/${encodeURIComponent(tpl)}`
+      : `https://2factor.in/API/V1/${encodeURIComponent(twoFactorKey)}/SMS/+91${cleanPhone}/${encodeURIComponent(otp)}`;
+    const res = await fetch(url);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.Status !== "Success") {
+      return { delivered: false, provider: "2factor", error: data.Details || `2Factor HTTP ${res.status}` };
+    }
+    return { delivered: true, provider: "2factor" };
+  }
+
+  if (msg91Key && msg91Tpl) {
+    const res = await fetch("https://control.msg91.com/api/v5/otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", authkey: msg91Key },
+      body: JSON.stringify({
+        template_id: msg91Tpl,
+        mobile: `91${cleanPhone}`,
+        otp,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.type === "error") {
+      return { delivered: false, provider: "msg91", error: data.message || `MSG91 HTTP ${res.status}` };
+    }
+    return { delivered: true, provider: "msg91" };
+  }
+
+  if (twilioSid && twilioToken && twilioFrom) {
+    const form = new URLSearchParams({
+      To: `+91${cleanPhone}`,
+      From: twilioFrom,
+      Body: `Your DailyCab verification OTP is ${otp}. Valid for 5 minutes.`,
+    });
+    const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${twilioSid}/Messages.json`, {
+      method: "POST",
+      headers: {
+        Authorization: `Basic ${btoa(`${twilioSid}:${twilioToken}`)}`,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: form,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { delivered: false, provider: "twilio", error: data.message || `Twilio HTTP ${res.status}` };
+    }
+    return { delivered: true, provider: "twilio" };
+  }
+
+  return { delivered: false };
+}
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
@@ -34,76 +138,25 @@ Deno.serve(async (req: Request) => {
     });
 
     if (error || !data?.ok) {
-      return new Response(
-        JSON.stringify({ ok: false, error: error?.message || data?.error || "Failed to generate OTP." }),
-        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
+      return jsonResponse({ ok: false, error: error?.message || data?.error || "Failed to generate OTP." }, 400);
     }
 
     const otp = String(data.test_otp || "");
     const cleanPhone = String(data.phone || "");
-    let smsDelivered = false;
+    const sms = await dispatchSms(cleanPhone, otp);
 
-    const msg91Key = Deno.env.get("MSG91_AUTH_KEY");
-    const msg91Tpl = Deno.env.get("MSG91_TEMPLATE_ID");
-    const fast2smsKey = Deno.env.get("FAST2SMS_API_KEY");
-    const twilioSid = Deno.env.get("TWILIO_ACCOUNT_SID");
-    const twilioToken = Deno.env.get("TWILIO_AUTH_TOKEN");
-    const twilioFrom = Deno.env.get("TWILIO_FROM");
-
-    if (msg91Key && msg91Tpl) {
-      await fetch("https://control.msg91.com/api/v5/otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", authkey: msg91Key },
-        body: JSON.stringify({
-          template_id: msg91Tpl,
-          mobile: `91${cleanPhone}`,
-          otp,
-        }),
-      });
-      smsDelivered = true;
-    } else if (fast2smsKey) {
-      await fetch("https://www.fast2sms.com/dev/bulkV2", {
-        method: "POST",
-        headers: { authorization: fast2smsKey, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          route: "otp",
-          variables_values: otp,
-          numbers: cleanPhone,
-        }),
-      });
-      smsDelivered = true;
-    } else if (twilioSid && twilioToken && twilioFrom) {
-      const form = new URLSearchParams({
-        To: `+91${cleanPhone}`,
-        From: twilioFrom,
-        Body: `Your DailyCab verification OTP is ${otp}. Valid for 5 minutes.`,
-      });
-      await fetch(`https://api.twilio.com/2010-04-01/Accounts/${twilioSid}/Messages.json`, {
-        method: "POST",
-        headers: {
-          Authorization: `Basic ${btoa(`${twilioSid}:${twilioToken}`)}`,
-          "Content-Type": "application/x-www-form-urlencoded",
-        },
-        body: form,
-      });
-      smsDelivered = true;
+    if (sms.provider && !sms.delivered) {
+      return jsonResponse({ ok: false, error: `SMS delivery failed (${sms.provider}): ${sms.error}` }, 502);
     }
 
-    return new Response(
-      JSON.stringify({
-        ok: true,
-        phone: cleanPhone,
-        expires_in: data.expires_in,
-        sms_delivered: smsDelivered,
-        ...(smsDelivered ? {} : { test_otp: otp }),
-      }),
-      { headers: { ...corsHeaders, "Content-Type": "application/json" } }
-    );
+    return jsonResponse({
+      ok: true,
+      phone: cleanPhone,
+      expires_in: data.expires_in,
+      sms_delivered: sms.delivered,
+      ...(sms.provider ? { provider: sms.provider } : { test_otp: otp }),
+    });
   } catch (err) {
-    return new Response(
-      JSON.stringify({ ok: false, error: err instanceof Error ? err.message : "Unexpected error" }),
-      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-    );
+    return jsonResponse({ ok: false, error: err instanceof Error ? err.message : "Unexpected error" }, 500);
   }
 });
