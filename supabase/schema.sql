@@ -336,6 +336,9 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION public.dailycab_request_phone_otp(TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.dailycab_request_phone_otp(TEXT) TO service_role;
+
 CREATE OR REPLACE FUNCTION public.dailycab_verify_phone_otp(p_phone TEXT, p_otp TEXT)
 RETURNS JSONB
 LANGUAGE plpgsql
