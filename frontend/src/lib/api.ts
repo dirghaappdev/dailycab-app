@@ -49,7 +49,13 @@ async function request<T>(
 }
 
 export const api = {
-  // Unified Auth (no role dropdown on login!) — 6-digit PIN + 5-attempt lockout
+  // Unified Auth (mobile-first -> PIN login or OTP sign-up) — 6-digit PIN + 5-attempt lockout
+  checkPhone: (phone: string) =>
+    request<{ ok: boolean; phone: string; exists: boolean }>('/auth/check-phone', {
+      method: 'POST',
+      body: JSON.stringify({ phone }),
+    }),
+
   login: (identifier: string, pin: string) =>
     request<{ access_token: string; user: User }>('/auth/login', {
       method: 'POST',

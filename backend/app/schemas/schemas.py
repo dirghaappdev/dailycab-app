@@ -5,6 +5,10 @@ from pydantic import BaseModel, Field
 
 
 # ---------- Auth & Users ----------
+class CheckPhoneRequest(BaseModel):
+    phone: str = Field(pattern=r"^\d{10}$", description="10-digit mobile number")
+
+
 class SendOtpRequest(BaseModel):
     phone: str = Field(pattern=r"^\d{10}$", description="10-digit mobile number")
 

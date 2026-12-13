@@ -9,13 +9,21 @@ from app.core.config import settings
 from app.core.security import create_access_token, get_password_hash, verify_password
 from app.db.database import get_db
 from app.db.models import PhoneOtp, User
-from app.schemas.schemas import AuthResponse, LoginRequest, RegisterRequest, SendOtpRequest, UserOut, VerifyOtpRequest
+from app.schemas.schemas import AuthResponse, CheckPhoneRequest, LoginRequest, RegisterRequest, SendOtpRequest, UserOut, VerifyOtpRequest
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
 def _as_utc(dt: datetime) -> datetime:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
+@router.post("/check-phone")
+def check_phone_exists(payload: CheckPhoneRequest, db: Session = Depends(get_db)):
+    """Check whether a 10-digit mobile number exists so the UI routes to PIN login or OTP sign-up."""
+    phone_norm = payload.phone.strip()
+    exists = db.query(User.id).filter(User.phone == phone_norm).first() is not None
+    return {"ok": True, "phone": phone_norm, "exists": exists}
 
 
 @router.post("/send-otp")

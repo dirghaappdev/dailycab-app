@@ -805,6 +805,23 @@
     } catch (e) {}
   }
 
+  async function checkPhoneStatus(rawPhone) {
+    const phone = normalizePhone(rawPhone);
+    if (!/^\d{10}$/.test(phone)) {
+      return { ok: false, error: 'Mobile number must be exactly 10 digits.' };
+    }
+
+    if (supabaseClient) {
+      const { data, error } = await supabaseClient.rpc('dailycab_check_phone', { p_phone: phone });
+      if (error) return { ok: false, error: error.message };
+      return data;
+    }
+
+    const currentState = loadState();
+    const exists = (currentState.users || []).some(u => normalizePhone(u.phone) === phone);
+    return { ok: true, phone, exists };
+  }
+
   async function requestMobileOtp(rawPhone) {
     const phone = normalizePhone(rawPhone);
     if (!/^\d{10}$/.test(phone)) {
@@ -1227,6 +1244,7 @@
     setFirebaseConfigOverride,
     clearFirebaseConfigOverride: clearCloudConfigOverrides,
     clearCloudConfigOverrides,
+    checkPhoneStatus,
     requestMobileOtp,
     verifyMobileOtp,
     authLogin,

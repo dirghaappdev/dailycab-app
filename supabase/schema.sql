@@ -290,6 +290,35 @@ BEGIN
 END;
 $$;
 
+-- Check whether a 10-digit mobile number already exists (returns boolean only; no PII exposed)
+CREATE OR REPLACE FUNCTION public.dailycab_check_phone(p_phone TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v_phone TEXT;
+  v_exists BOOLEAN;
+BEGIN
+  v_phone := public._dc_normalize_phone(p_phone);
+  IF v_phone !~ '^\d{10}$' THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Mobile number must be exactly 10 digits.');
+  END IF;
+
+  SELECT EXISTS (SELECT 1 FROM public.users WHERE phone = v_phone) INTO v_exists;
+  IF NOT v_exists THEN
+    PERFORM public.dailycab_seed_defaults();
+    SELECT EXISTS (SELECT 1 FROM public.users WHERE phone = v_phone) INTO v_exists;
+  END IF;
+
+  RETURN jsonb_build_object('ok', true, 'phone', v_phone, 'exists', v_exists);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.dailycab_check_phone(TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.dailycab_check_phone(TEXT) TO anon, authenticated, service_role;
+
 -- 4. Mobile Number OTP Request & Verification RPCs (for Create Account)
 CREATE OR REPLACE FUNCTION public.dailycab_request_phone_otp(p_phone TEXT)
 RETURNS JSONB
