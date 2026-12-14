@@ -245,16 +245,9 @@ export default function AuthPage() {
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 text-brand-blueDeep px-4 py-8 relative overflow-hidden">
       {showSplash && (
-        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-brand-blue text-white px-6">
-          <div className="w-24 h-24 rounded-3xl bg-white border-2 border-white/70 overflow-hidden shadow-2xl mb-5 animate-pulse">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-blue px-6">
+          <div className="w-28 h-28 rounded-3xl bg-white border-2 border-white/80 overflow-hidden shadow-2xl animate-pulse">
             <img src="/dailycab-logo.jpg" alt="Daily Cab Logo" className="w-full h-full object-cover" />
-          </div>
-          <div className="font-bold text-3xl tracking-tight text-white">daily cab</div>
-          <div className="text-xs font-semibold text-blue-100 uppercase tracking-widest mt-1">
-            Your Journey. Our Commitment.
-          </div>
-          <div className="w-36 h-1.5 rounded-full bg-white/20 overflow-hidden mt-6">
-            <div className="h-full w-1/2 bg-brand-green rounded-full animate-pulse" />
           </div>
         </div>
       )}
