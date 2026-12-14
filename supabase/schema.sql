@@ -1253,6 +1253,88 @@ $$;
 REVOKE ALL ON FUNCTION public.dailycab_send_test_notification(TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.dailycab_send_test_notification(TEXT) TO anon, authenticated, service_role;
 
+CREATE OR REPLACE FUNCTION public.dailycab_send_offer_notification(
+  p_actor_id TEXT,
+  p_target_user_id TEXT DEFAULT NULL,
+  p_title TEXT DEFAULT '',
+  p_body TEXT DEFAULT '',
+  p_promo_code TEXT DEFAULT NULL,
+  p_target_tab TEXT DEFAULT 'search'
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v_actor_role TEXT;
+  v_uid TEXT;
+  v_ntf_id TEXT;
+  v_count INTEGER := 0;
+  v_ids TEXT[] := ARRAY[]::TEXT[];
+  v_title TEXT := NULLIF(TRIM(COALESCE(p_title, '')), '');
+  v_body TEXT := NULLIF(TRIM(COALESCE(p_body, '')), '');
+  v_promo TEXT := NULLIF(TRIM(COALESCE(p_promo_code, '')), '');
+  v_tab TEXT := COALESCE(NULLIF(TRIM(COALESCE(p_target_tab, '')), ''), 'search');
+  v_data JSONB;
+BEGIN
+  SELECT role INTO v_actor_role FROM public.users WHERE id = p_actor_id AND is_active = TRUE;
+  IF v_actor_role IS NULL OR v_actor_role NOT IN ('admin', 'superadmin') THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Only Admin or Super Admin can send user offer notifications.');
+  END IF;
+
+  IF v_title IS NULL OR v_body IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Offer title and message are required.');
+  END IF;
+
+  v_data := jsonb_build_object(
+    'targetTab', v_tab,
+    'promoCode', COALESCE(v_promo, ''),
+    'source', 'admin_offer'
+  );
+
+  IF p_target_user_id IS NOT NULL AND TRIM(p_target_user_id) <> '' THEN
+    v_ntf_id := public._dc_enqueue_notification(
+      TRIM(p_target_user_id),
+      v_title,
+      v_body,
+      'offer_promo',
+      v_promo,
+      v_data
+    );
+    IF v_ntf_id IS NULL THEN
+      RETURN jsonb_build_object('ok', false, 'error', 'Target user not found or inactive.');
+    END IF;
+    v_ids := array_append(v_ids, v_ntf_id);
+    v_count := 1;
+  ELSE
+    FOR v_uid IN SELECT id FROM public.users WHERE role = 'passenger' AND is_active = TRUE LOOP
+      v_ntf_id := public._dc_enqueue_notification(
+        v_uid,
+        v_title,
+        v_body,
+        'offer_promo',
+        v_promo,
+        v_data
+      );
+      IF v_ntf_id IS NOT NULL THEN
+        v_ids := array_append(v_ids, v_ntf_id);
+        v_count := v_count + 1;
+      END IF;
+    END LOOP;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'count', v_count,
+    'notificationIds', to_jsonb(v_ids)
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.dailycab_send_offer_notification(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.dailycab_send_offer_notification(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT) TO anon, authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public._dc_trg_seat_booking_notify()
 RETURNS TRIGGER
 LANGUAGE plpgsql

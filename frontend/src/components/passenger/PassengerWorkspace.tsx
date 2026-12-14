@@ -4,13 +4,16 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { api, formatCurrency } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import type { BackendConfig, ParcelBooking, PassengerAnalytics, Ride, SeatBooking } from '@/types';
+import type { PromoOfferBanner } from '@/components/shared/NotificationsPanel';
 
 interface Props {
   activeTab: string;
   onTabChange: (tab: string) => void;
+  promoOffer?: PromoOfferBanner | null;
+  onDismissPromoOffer?: () => void;
 }
 
-export default function PassengerWorkspace({ activeTab, onTabChange }: Props) {
+export default function PassengerWorkspace({ activeTab, onTabChange, promoOffer, onDismissPromoOffer }: Props) {
   const { user, token } = useAuth();
 
   const [rides, setRides] = useState<Ride[]>([]);
@@ -186,6 +189,25 @@ export default function PassengerWorkspace({ activeTab, onTabChange }: Props) {
 
       {(activeTab === 'search' || activeTab === 'parcel') && (
         <>
+          {promoOffer && (
+            <div className="rounded-2xl p-4 bg-gradient-to-r from-emerald-50 to-blue-50 border-2 border-emerald-300 flex items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-black text-emerald-900 uppercase">Offer For You</span>
+                  {promoOffer.promoCode && (
+                    <span className="px-2 py-0.5 rounded-full bg-brand-blue text-white text-[10px] font-mono font-bold">
+                      {promoOffer.promoCode}
+                    </span>
+                  )}
+                </div>
+                <div className="font-bold text-sm text-brand-blueDeep mt-0.5">{promoOffer.title}</div>
+                <p className="text-xs text-slate-700 mt-0.5">{promoOffer.body}</p>
+              </div>
+              {onDismissPromoOffer && (
+                <button type="button" onClick={onDismissPromoOffer} className="text-slate-500 hover:text-brand-blue font-bold">✕</button>
+              )}
+            </div>
+          )}
           <div className="futuristic-card rounded-3xl p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>

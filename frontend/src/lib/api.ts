@@ -185,21 +185,22 @@ export const api = {
     request<{
       ok: boolean;
       unreadCount: number;
-      notifications: Array<{
-        id: string;
-        title: string;
-        body: string;
-        eventType: string;
-        referenceId?: string | null;
-        isRead: boolean;
-        createdAt: string;
-      }>;
+      notifications: import('@/types').AppNotification[];
       devices: Array<{ id: string; platform: string; provider: string; deviceLabel: string; updatedAt: string }>;
     }>(`/notifications?limit=${limit}`, {}, token),
   markNotificationsRead: (token: string, notification_id?: string) =>
     request<{ ok: boolean }>(
       '/notifications/mark-read',
       { method: 'POST', body: JSON.stringify({ notification_id }) },
+      token
+    ),
+  sendOfferNotification: (
+    token: string,
+    payload: { target_user_id?: string; title: string; body: string; promo_code?: string; target_tab?: 'search' | 'parcel' }
+  ) =>
+    request<{ ok: boolean; count: number }>(
+      '/notifications/send-offer',
+      { method: 'POST', body: JSON.stringify(payload) },
       token
     ),
 };

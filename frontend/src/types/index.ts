@@ -137,6 +137,17 @@ export interface AppSplashConfig {
   route_points: Record<string, string[]>;
 }
 
+export interface AppNotification {
+  id: string;
+  title: string;
+  body: string;
+  eventType: string;
+  referenceId?: string | null;
+  data?: Record<string, unknown>;
+  isRead: boolean;
+  createdAt: string;
+}
+
 export interface PassengerAnalytics {
   times_traveled: number;
   seats_booked: number;

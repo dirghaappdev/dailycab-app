@@ -9,12 +9,18 @@ import AdminWorkspace from '@/components/admin/AdminWorkspace';
 import VendorWorkspace from '@/components/vendor/VendorWorkspace';
 import HelperWorkspace from '@/components/helper/HelperWorkspace';
 import SettingsPanel from '@/components/shared/SettingsPanel';
+import NotificationsPanel, { type PromoOfferBanner } from '@/components/shared/NotificationsPanel';
+import { api } from '@/lib/api';
+import type { AppNotification } from '@/types';
 
 export default function DashboardPage() {
   const router = useRouter();
-  const { user, loading, logout } = useAuth();
+  const { user, token, loading } = useAuth();
   const [activeTab, setActiveTab] = useState('');
   const [mobilePreview, setMobilePreview] = useState(false);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [promoOffer, setPromoOffer] = useState<PromoOfferBanner | null>(null);
 
   useEffect(() => {
     if (!loading && !user) {
@@ -59,8 +65,23 @@ export default function DashboardPage() {
     ];
   }, [user]);
 
+  const refreshNotifications = React.useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await api.listNotifications(token, 40);
+      setNotifications(res.notifications || []);
+      setUnreadCount(res.unreadCount || 0);
+    } catch {
+      // ignore background poll errors
+    }
+  }, [token]);
+
   useEffect(() => {
-    if (navItems.length > 0 && !navItems.some((n) => n.id === activeTab)) {
+    refreshNotifications();
+  }, [refreshNotifications]);
+
+  useEffect(() => {
+    if (navItems.length > 0 && activeTab !== 'notifications' && !navItems.some((n) => n.id === activeTab)) {
       setActiveTab(navItems[0].id);
     }
   }, [navItems, activeTab]);
@@ -89,6 +110,18 @@ export default function DashboardPage() {
               className="hidden lg:inline-flex px-3 py-1.5 rounded-xl bg-white/10 border border-white/20 text-xs font-semibold text-white"
             >
               {mobilePreview ? 'Desktop View' : 'Mobile View'}
+            </button>
+            <button
+              type="button"
+              onClick={() => { refreshNotifications(); setActiveTab('notifications'); }}
+              className="relative px-3 py-1.5 rounded-xl bg-white/10 border border-white/20 text-xs font-semibold text-white"
+            >
+              Notifications
+              {unreadCount > 0 && (
+                <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-brand-green text-brand-blueDeep text-[10px] font-black">
+                  {unreadCount}
+                </span>
+              )}
             </button>
             <button
               type="button"
@@ -135,10 +168,25 @@ export default function DashboardPage() {
           )}
 
           <main className="flex-1 p-4 sm:p-6 pb-24 md:pb-8 min-w-0">
-            {activeTab === 'settings' ? (
+            {activeTab === 'notifications' ? (
+              <NotificationsPanel
+                notifications={notifications}
+                onRefresh={refreshNotifications}
+                onBack={() => setActiveTab(navItems[0]?.id || 'search')}
+                onNavigateTab={(tabId, offer) => {
+                  if (offer !== undefined) setPromoOffer(offer);
+                  setActiveTab(tabId);
+                }}
+              />
+            ) : activeTab === 'settings' ? (
               <SettingsPanel />
             ) : user.role === 'passenger' ? (
-              <PassengerWorkspace activeTab={activeTab} onTabChange={setActiveTab} />
+              <PassengerWorkspace
+                activeTab={activeTab}
+                onTabChange={setActiveTab}
+                promoOffer={promoOffer}
+                onDismissPromoOffer={() => setPromoOffer(null)}
+              />
             ) : user.role === 'admin' || user.role === 'superadmin' ? (
               <AdminWorkspace activeTab={activeTab} />
             ) : user.role === 'vendor' ? (

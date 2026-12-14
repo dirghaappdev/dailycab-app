@@ -717,7 +717,7 @@
     appShell.classList.remove('hidden');
 
     const navItems = getNavItemsForRole(user.role);
-    if (!activeTab || !navItems.some(n => n.id === activeTab)) {
+    if (!activeTab || (activeTab !== 'notifications' && activeTab !== 'settings' && !navItems.some(n => n.id === activeTab))) {
       activeTab = getDefaultTabForRole(user.role);
     }
 
@@ -772,7 +772,9 @@
     }).join('');
 
     const main = document.getElementById('main-view');
-    if (activeTab === 'settings') {
+    if (activeTab === 'notifications') {
+      main.innerHTML = renderNotificationsView(user);
+    } else if (activeTab === 'settings') {
       main.innerHTML = renderSettingsView(user);
     } else if (user.role === 'passenger') {
       if (activeTab === 'search') main.innerHTML = renderPassengerSearchView(user, 'seat');
@@ -884,6 +886,27 @@
     return `
       <div class="space-y-6">
         ${getCityDatalistHtml()}
+
+        ${activePromoOffer ? `
+          <div class="rounded-2xl p-4 bg-gradient-to-r from-emerald-50 to-blue-50 border-2 border-emerald-300 flex items-start justify-between gap-3 shadow-sm">
+            <div class="flex items-start gap-3">
+              <div class="w-10 h-10 rounded-xl bg-brand-green text-brand-blueDeep flex items-center justify-center shrink-0">
+                <i class="fa-solid fa-gift text-base"></i>
+              </div>
+              <div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-xs font-black text-emerald-900 uppercase tracking-wider">Offer For You</span>
+                  ${activePromoOffer.promoCode ? `<span class="px-2 py-0.5 rounded-full bg-brand-blue text-white text-[10px] font-mono font-bold">${escapeHtml(activePromoOffer.promoCode)}</span>` : ''}
+                </div>
+                <div class="font-display font-bold text-sm text-brand-blueDeep mt-0.5">${escapeHtml(activePromoOffer.title)}</div>
+                <p class="text-xs text-slate-700 mt-0.5">${escapeHtml(activePromoOffer.body)}</p>
+              </div>
+            </div>
+            <button type="button" onclick="activePromoOffer = null; renderApp();" class="w-7 h-7 rounded-full bg-white text-slate-500 hover:text-brand-blue flex items-center justify-center shrink-0">
+              <i class="fa-solid fa-xmark text-xs"></i>
+            </button>
+          </div>
+        ` : ''}
 
         <!-- Hero Search Banner -->
         <div class="futuristic-card rounded-3xl p-5 sm:p-6">
@@ -1789,7 +1812,10 @@
             <h1 class="font-display font-black text-2xl text-brand-blueDeep">Admin Command &amp; Analytics</h1>
             <p class="text-xs text-slate-600">Live operational overview of passengers, parcels, vendor sharing, and revenue.</p>
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="openSendOfferModal()" class="px-4 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-900 text-xs font-bold">
+              <i class="fa-solid fa-gift mr-1"></i>Send Offer
+            </button>
             <button type="button" onclick="navigateTo('rides')" class="px-4 py-2.5 rounded-xl btn-bio-electric text-xs font-bold">
               + Post New Ride
             </button>
@@ -3093,6 +3119,10 @@
                     class="px-3 py-1 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-brand-blue text-[11px] font-bold">
                     ${isLocked ? 'Unlock &amp; Reset PIN' : 'Reset PIN'}
                   </button>
+                  <button type="button" onclick="openSendOfferModal('${u.id}')"
+                    class="px-3 py-1 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-900 text-[11px] font-bold">
+                    <i class="fa-solid fa-gift mr-1"></i>Send Offer
+                  </button>
                   ${isSuperAdmin ? `
                     <button type="button" onclick="deleteUserBySuperAdmin('${u.id}')"
                       class="px-3 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-bold">
@@ -3702,7 +3732,7 @@
             <i class="fa-solid fa-chevron-right text-xs text-slate-400 shrink-0"></i>
           </button>
 
-          <button type="button" onclick="openAccountModal()" class="w-full py-3.5 last:pb-1 flex items-center justify-between text-left hover:text-brand-blue transition">
+          <button type="button" onclick="openAccountModal()" class="w-full py-3.5 flex items-center justify-between text-left hover:text-brand-blue transition">
             <span class="flex items-center gap-3 min-w-0">
               <span class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
                 <i class="fa-solid fa-user-shield"></i>
@@ -3710,6 +3740,19 @@
               <span class="min-w-0">
                 <span class="block font-display font-bold text-brand-blueDeep">Account</span>
                 <span class="block text-xs text-slate-500 truncate">Change PIN, Logout, Delete Account</span>
+              </span>
+            </span>
+            <i class="fa-solid fa-chevron-right text-xs text-slate-400 shrink-0"></i>
+          </button>
+
+          <button type="button" onclick="openNotificationsScreen()" class="w-full py-3.5 last:pb-1 flex items-center justify-between text-left hover:text-brand-blue transition">
+            <span class="flex items-center gap-3 min-w-0">
+              <span class="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                <i class="fa-solid fa-bell"></i>
+              </span>
+              <span class="min-w-0">
+                <span class="block font-display font-bold text-brand-blueDeep">Notifications &amp; Offers</span>
+                <span class="block text-xs text-slate-500 truncate">View trip updates and personalized offers</span>
               </span>
             </span>
             <i class="fa-solid fa-chevron-right text-xs text-slate-400 shrink-0"></i>
@@ -4346,100 +4389,241 @@
     }
   }
 
-  window.openNotificationsModal = async function () {
-    const user = getCurrentUser();
-    if (!user) return;
-    await syncNotifications(true);
+  let notificationFilter = 'all';
+  let activePromoOffer = null;
 
-    const modalRoot = document.getElementById('modal-root');
-    const modalCard = document.getElementById('modal-card');
-    modalRoot.classList.remove('hidden');
-    modalRoot.classList.add('flex');
+  function isOfferNotification(n) {
+    const et = String(n?.eventType || '').toLowerCase();
+    return et === 'offer_promo' || et === 'promo_offer' || Boolean(n?.data && n.data.promoCode);
+  }
 
+  function formatNotificationTimestamp(iso) {
+    if (!iso) return '';
+    try {
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return '';
+      return d.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function getNotificationTargetMeta(user, n) {
+    const et = String(n?.eventType || '').toLowerCase();
+    const role = user?.role || 'passenger';
+    const dataTab = String(n?.data?.targetTab || '').trim();
+    const isOffer = isOfferNotification(n);
+
+    if (isOffer) {
+      const tab = role === 'passenger'
+        ? (dataTab === 'parcel' ? 'parcel' : 'search')
+        : getDefaultTabForRole(role);
+      return { tab, ctaLabel: tab === 'parcel' ? 'Claim on Parcel Booking' : 'View Offer & Book Ride' };
+    }
+    if (et.includes('parcel')) {
+      if (role === 'passenger') return { tab: 'bookings', ctaLabel: 'View My Parcels' };
+      if (role === 'admin' || role === 'superadmin') return { tab: 'requests', subFilter: 'parcels', ctaLabel: 'Open Parcel Requests' };
+      if (role === 'vendor') return { tab: 'shared', ctaLabel: 'View Assigned Trips' };
+      if (role === 'helper') return { tab: 'manifest', ctaLabel: 'Open Hub Manifest' };
+    }
+    if (et.includes('vendor')) {
+      if (role === 'vendor') return { tab: 'shared', ctaLabel: 'Open Shared Rides' };
+      if (role === 'admin' || role === 'superadmin') return { tab: 'requests', ctaLabel: 'Review Bookings' };
+    }
+    if (et.includes('seat') || et.includes('booking')) {
+      if (role === 'passenger') return { tab: 'bookings', ctaLabel: 'View My Trips' };
+      if (role === 'admin' || role === 'superadmin') return { tab: 'requests', ctaLabel: 'Review Booking Requests' };
+      if (role === 'vendor') return { tab: 'shared', ctaLabel: 'View Shared Rides' };
+      if (role === 'helper') return { tab: 'manifest', ctaLabel: 'Open Manifest' };
+    }
+    if (dataTab) {
+      return { tab: dataTab, ctaLabel: 'Open Screen' };
+    }
+    const def = getDefaultTabForRole(role);
+    return { tab: def, ctaLabel: 'Go to Dashboard' };
+  }
+
+  function renderNotificationsView(user) {
+    const allList = Array.isArray(latestNotificationData.notifications) ? latestNotificationData.notifications : [];
+    const unreadCount = allList.filter(n => !n.isRead).length;
+    const isAdmin = user && (user.role === 'admin' || user.role === 'superadmin');
     const browserPerm = typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
-    const devices = latestNotificationData.devices || [];
-    const list = latestNotificationData.notifications || [];
 
-    modalCard.innerHTML = `
-      <div class="space-y-4">
-        <div class="flex items-start justify-between gap-2">
-          <div>
-            <span class="text-[11px] font-bold uppercase tracking-wider text-brand-blue">Real-Time Alerts</span>
-            <h3 class="font-display font-bold text-xl text-brand-blueDeep">Notifications &amp; Mobile Push</h3>
-          </div>
-          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-blue-50 text-brand-blueDeep flex items-center justify-center">
-            <i class="fa-solid fa-xmark"></i>
-          </button>
-        </div>
+    const filtered = allList.filter(n => {
+      if (notificationFilter === 'unread') return !n.isRead;
+      if (notificationFilter === 'offers') return isOfferNotification(n);
+      if (notificationFilter === 'updates') return !isOfferNotification(n);
+      return true;
+    });
 
-        <div class="p-3.5 rounded-2xl bg-blue-50/80 border border-blue-200 space-y-2.5 text-xs">
-          <div class="flex items-center justify-between gap-2 flex-wrap">
-            <div>
-              <div class="font-bold text-brand-blueDeep">Mobile App Push (FCM &amp; Expo Ready)</div>
-              <div class="text-[11px] text-slate-600 mt-0.5">
-                ${devices.length > 0
-                  ? `${devices.length} mobile device(s) linked to your account.`
-                  : 'Waiting for mobile app token via DailyCabNativeBridge or /rpc/dailycab_register_push_token.'}
-              </div>
-            </div>
-            <button type="button" onclick="handleSendTestPush()"
-              class="px-3 py-1.5 rounded-xl bg-brand-blue hover:bg-brand-blueDark text-white font-bold text-[11px] transition">
-              Send Test Alert
+    const filters = [
+      { id: 'all', label: `All (${allList.length})` },
+      { id: 'unread', label: `Unread (${unreadCount})` },
+      { id: 'offers', label: 'Offers' },
+      { id: 'updates', label: 'Trips & Updates' }
+    ];
+
+    return `
+      <div class="space-y-5 max-w-3xl">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <button type="button" onclick="navigateTo('${getDefaultTabForRole(user.role)}')"
+              class="w-9 h-9 rounded-xl bg-white hover:bg-blue-50 border border-blue-200 text-brand-blueDeep flex items-center justify-center shrink-0 transition"
+              title="Back">
+              <i class="fa-solid fa-arrow-left text-sm"></i>
             </button>
+            <div>
+              <h1 class="font-display font-black text-2xl text-brand-blueDeep flex items-center gap-2">
+                <span>Notifications</span>
+                ${unreadCount > 0 ? `<span class="px-2.5 py-0.5 rounded-full bg-brand-green text-brand-blueDeep text-xs font-black">${unreadCount} New</span>` : ''}
+              </h1>
+              <p class="text-xs text-slate-600">Tap any notification to jump directly to the relevant screen.</p>
+            </div>
           </div>
 
-          ${devices.length > 0 ? `
-            <div class="flex flex-wrap gap-1.5 pt-1">
-              ${devices.map(d => `
-                <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-semibold text-[10px]">
-                  <i class="fa-solid fa-mobile-screen mr-1"></i>${escapeHtml(d.deviceLabel || d.platform)} (${escapeHtml(d.provider.toUpperCase())})
-                </span>
-              `).join('')}
-            </div>
-          ` : ''}
-
-          <div class="pt-2 border-t border-blue-200 flex items-center justify-between gap-2 flex-wrap">
-            <span class="text-[11px] text-slate-600">
-              Browser Alerts:
-              <strong class="text-brand-blueDeep">${
-                browserPerm === 'granted' ? 'Enabled' : browserPerm === 'denied' ? 'Blocked in browser' : browserPerm === 'unsupported' ? 'Not supported' : 'Not enabled'
-              }</strong>
-            </span>
-            ${browserPerm === 'default' ? `
-              <button type="button" onclick="handleRequestBrowserNotifications()"
-                class="px-2.5 py-1 rounded-lg bg-white border border-blue-200 text-brand-blue font-bold text-[11px] hover:bg-blue-100">
-                Enable Browser Alerts
+          <div class="flex flex-wrap items-center gap-2">
+            ${isAdmin ? `
+              <button type="button" onclick="openSendOfferModal()"
+                class="px-3.5 py-2 rounded-xl btn-cab-green text-xs font-black inline-flex items-center gap-1.5">
+                <i class="fa-solid fa-gift"></i><span>Send Offer</span>
+              </button>
+            ` : ''}
+            ${unreadCount > 0 ? `
+              <button type="button" onclick="handleMarkAllNotificationsRead()"
+                class="px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-xs font-bold text-brand-blue">
+                Mark all read
               </button>
             ` : ''}
           </div>
         </div>
 
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-bold text-brand-blueDeep">Recent Activity (${list.length})</span>
-          ${latestNotificationData.unreadCount > 0 ? `
-            <button type="button" onclick="handleMarkAllNotificationsRead()" class="text-xs font-bold text-brand-blue hover:underline">
-              Mark all read
+        ${browserPerm === 'default' ? `
+          <div class="rounded-2xl p-3.5 bg-blue-50 border border-blue-200 flex items-center justify-between gap-3 flex-wrap">
+            <div class="text-xs text-brand-blueDeep">
+              <strong>Turn on instant alerts</strong> so you never miss ride confirmations or exclusive offers.
+            </div>
+            <button type="button" onclick="handleRequestBrowserNotifications()"
+              class="px-3.5 py-1.5 rounded-xl btn-bio-electric text-xs font-bold">
+              Allow Notifications
             </button>
-          ` : ''}
+          </div>
+        ` : ''}
+
+        <div class="flex flex-wrap gap-2">
+          ${filters.map(f => `
+            <button type="button" onclick="notificationFilter='${f.id}'; renderApp();"
+              class="px-3.5 py-1.5 rounded-full text-xs font-bold transition ${
+                notificationFilter === f.id
+                  ? 'bg-brand-blue text-white shadow-sm'
+                  : 'bg-white text-slate-600 hover:text-brand-blue border border-blue-200'
+              }">
+              ${escapeHtml(f.label)}
+            </button>
+          `).join('')}
         </div>
 
-        <div class="space-y-2 max-h-72 overflow-y-auto pr-1">
-          ${list.length === 0 ? `
-            <div class="p-6 text-center rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-500">
-              No notifications yet. You will receive instant alerts here and on mobile for ride bookings, approvals, and parcels.
-            </div>
-          ` : list.map(n => `
-            <div class="p-3 rounded-2xl border text-xs ${n.isRead ? 'bg-slate-50 border-slate-200 text-slate-600' : 'bg-emerald-50/70 border-emerald-200 text-slate-900'}">
-              <div class="flex items-start justify-between gap-2">
-                <span class="font-bold text-brand-blueDeep">${escapeHtml(n.title)}</span>
-                <span class="text-[10px] text-slate-400 shrink-0">${n.isRead ? 'Read' : 'New'}</span>
+        <div class="space-y-3">
+          ${filtered.length === 0 ? `
+            <div class="futuristic-card rounded-3xl p-8 text-center space-y-2">
+              <div class="w-12 h-12 rounded-2xl bg-blue-50 text-brand-blue flex items-center justify-center mx-auto text-xl">
+                <i class="fa-regular fa-bell"></i>
               </div>
-              <p class="mt-1 leading-relaxed">${escapeHtml(n.body)}</p>
+              <div class="font-display font-bold text-base text-brand-blueDeep">You're all caught up</div>
+              <p class="text-xs text-slate-500 max-w-sm mx-auto">
+                Ride confirmations, parcel status updates, and special offers available for your account will appear here.
+              </p>
             </div>
-          `).join('')}
+          ` : filtered.map(n => {
+            const isOffer = isOfferNotification(n);
+            const isParcel = String(n.eventType || '').toLowerCase().includes('parcel');
+            const meta = getNotificationTargetMeta(user, n);
+            const promoCode = n?.data?.promoCode || (isOffer ? n.referenceId : '');
+            const timeLabel = formatNotificationTimestamp(n.createdAt);
+
+            return `
+              <button type="button" onclick="handleNotificationClick('${escapeHtml(n.id)}')"
+                class="w-full text-left rounded-2xl p-4 border transition flex items-start gap-3.5 hover:border-brand-blue hover:shadow-sm ${
+                  isOffer
+                    ? (n.isRead ? 'bg-amber-50/40 border-amber-200' : 'bg-gradient-to-r from-emerald-50 to-amber-50 border-emerald-300 shadow-sm')
+                    : (n.isRead ? 'bg-white border-blue-100' : 'bg-blue-50/70 border-blue-300 shadow-sm')
+                }">
+                <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                  isOffer
+                    ? 'bg-brand-green text-brand-blueDeep'
+                    : isParcel
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-blue-100 text-brand-blue'
+                }">
+                  <i class="fa-solid ${isOffer ? 'fa-gift' : isParcel ? 'fa-box-open' : 'fa-car-side'}"></i>
+                </div>
+
+                <div class="flex-1 min-w-0 space-y-1">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="font-display font-bold text-sm text-brand-blueDeep">${escapeHtml(n.title)}</span>
+                      ${isOffer ? '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black uppercase">Offer</span>' : ''}
+                      ${!n.isRead ? '<span class="w-2 h-2 rounded-full bg-brand-blue inline-block" title="Unread"></span>' : ''}
+                    </div>
+                    ${timeLabel ? `<span class="text-[11px] text-slate-400 shrink-0">${escapeHtml(timeLabel)}</span>` : ''}
+                  </div>
+
+                  <p class="text-xs text-slate-700 leading-relaxed">${escapeHtml(n.body)}</p>
+
+                  <div class="flex items-center justify-between gap-2 pt-1 flex-wrap">
+                    ${promoCode ? `<span class="px-2 py-0.5 rounded-lg bg-white border border-emerald-300 font-mono text-[11px] font-bold text-emerald-900">Code: ${escapeHtml(promoCode)}</span>` : '<span></span>'}
+                    <span class="text-[11px] font-bold text-brand-blue inline-flex items-center gap-1">
+                      <span>${escapeHtml(meta.ctaLabel)}</span>
+                      <i class="fa-solid fa-chevron-right text-[10px]"></i>
+                    </span>
+                  </div>
+                </div>
+              </button>
+            `;
+          }).join('')}
         </div>
       </div>
     `;
+  }
+
+  window.openNotificationsScreen = async function () {
+    const user = getCurrentUser();
+    if (!user) return;
+    closeModal(true);
+    await syncNotifications(true);
+    navigateTo('notifications');
+  };
+
+  window.openNotificationsModal = window.openNotificationsScreen;
+
+  window.handleNotificationClick = async function (notificationId) {
+    const user = getCurrentUser();
+    if (!user) return;
+    const list = Array.isArray(latestNotificationData.notifications) ? latestNotificationData.notifications : [];
+    const n = list.find(item => item.id === notificationId);
+    if (!n) return;
+
+    if (!n.isRead && Store.markNotificationsRead) {
+      n.isRead = true;
+      latestNotificationData.unreadCount = Math.max(0, list.filter(item => !item.isRead).length);
+      updateHeaderNotificationBadge();
+      Store.markNotificationsRead(user.id, n.id).catch(() => {});
+    }
+
+    const meta = getNotificationTargetMeta(user, n);
+    if (isOfferNotification(n)) {
+      activePromoOffer = {
+        title: n.title,
+        body: n.body,
+        promoCode: n?.data?.promoCode || n.referenceId || ''
+      };
+    }
+    if (meta.subFilter) {
+      adminRequestFilter = meta.subFilter;
+    }
+
+    const navItems = getNavItemsForRole(user.role);
+    const targetTab = navItems.some(item => item.id === meta.tab) ? meta.tab : getDefaultTabForRole(user.role);
+    navigateTo(targetTab);
   };
 
   window.handleMarkAllNotificationsRead = async function () {
@@ -4447,27 +4631,106 @@
     if (!user || !Store.markNotificationsRead) return;
     await Store.markNotificationsRead(user.id, null);
     await syncNotifications(true);
-    openNotificationsModal();
+    if (activeTab === 'notifications') renderApp();
   };
 
   window.handleRequestBrowserNotifications = async function () {
     if (typeof Notification === 'undefined') return;
     const perm = await Notification.requestPermission();
-    showToast(perm === 'granted' ? 'Browser notifications enabled!' : 'Browser notification permission not granted.', perm === 'granted' ? 'success' : 'info');
-    openNotificationsModal();
+    showToast(perm === 'granted' ? 'Notifications enabled!' : 'Browser notification permission not granted.', perm === 'granted' ? 'success' : 'info');
+    if (activeTab === 'notifications') renderApp();
   };
 
-  window.handleSendTestPush = async function () {
-    const user = getCurrentUser();
-    if (!user || !Store.sendTestPushNotification) return;
-    const res = await Store.sendTestPushNotification(user.id);
+  window.openSendOfferModal = function (preselectedUserId = '') {
+    const actor = getCurrentUser();
+    if (!actor || (actor.role !== 'admin' && actor.role !== 'superadmin')) return;
+    const passengers = (state.users || []).filter(u => u.role === 'passenger');
+    const targetUser = preselectedUserId ? (state.users || []).find(u => u.id === preselectedUserId) : null;
+
+    const modalRoot = document.getElementById('modal-root');
+    const modalCard = document.getElementById('modal-card');
+    modalRoot.classList.remove('hidden');
+    modalRoot.classList.add('flex');
+
+    modalCard.innerHTML = `
+      <div class="flex items-start justify-between gap-2 mb-4">
+        <div>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Targeted Offer Alert</span>
+          <h3 class="font-display font-bold text-xl text-brand-blueDeep">Send Offer Notification</h3>
+          <p class="text-xs text-slate-600">User receives this offer on their Notifications screen and gets redirected on tap.</p>
+        </div>
+        <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-blue-50 text-brand-blueDeep flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <form onsubmit="submitSendOfferNotification(event)" class="space-y-3.5">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Recipient</label>
+          <select id="offer-target-user"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            <option value="">All Passengers (${passengers.length})</option>
+            ${(targetUser && targetUser.role !== 'passenger' ? [targetUser, ...passengers] : passengers).map(u => `
+              <option value="${escapeHtml(u.id)}" ${preselectedUserId === u.id ? 'selected' : ''}>
+                ${escapeHtml(u.name)} (${escapeHtml(u.phone)})
+              </option>
+            `).join('')}
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Offer Title *</label>
+          <input id="offer-title" type="text" required placeholder="e.g. ₹100 Off Your Next Shrirampur ⇄ Pune Ride"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Offer Details *</label>
+          <textarea id="offer-body" rows="2" required placeholder="e.g. Valid on morning & evening departures this week. Tap to book now!"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900"></textarea>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Promo Code (Optional)</label>
+            <input id="offer-promo-code" type="text" placeholder="e.g. DAILY100"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm font-mono uppercase text-slate-900">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Open Screen on Tap</label>
+            <select id="offer-target-tab"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+              <option value="search">Book Ride Screen</option>
+              <option value="parcel">Send Parcel Screen</option>
+            </select>
+          </div>
+        </div>
+
+        <button type="submit" class="w-full py-3 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider">
+          <i class="fa-solid fa-paper-plane mr-1.5 text-brand-greenLight"></i>Send Offer Notification
+        </button>
+      </form>
+    `;
+  };
+
+  window.submitSendOfferNotification = async function (e) {
+    e.preventDefault();
+    const actor = getCurrentUser();
+    if (!actor || !Store.sendOfferNotification) return;
+    const res = await Store.sendOfferNotification(actor.id, {
+      targetUserId: document.getElementById('offer-target-user')?.value || '',
+      title: document.getElementById('offer-title')?.value || '',
+      body: document.getElementById('offer-body')?.value || '',
+      promoCode: (document.getElementById('offer-promo-code')?.value || '').toUpperCase(),
+      targetTab: document.getElementById('offer-target-tab')?.value || 'search'
+    });
     if (!res || !res.ok) {
-      showToast((res && res.error) || 'Could not queue test push.', 'error');
+      showToast((res && res.error) || 'Could not send offer notification.', 'error');
       return;
     }
-    showToast('Test notification queued! Opening alert preview...', 'success');
+    closeModal(true);
+    showToast(`Offer sent to ${res.count || 1} user(s)!`, 'success');
     await syncNotifications(true);
-    openNotificationsModal();
   };
 
   window.DailyCabNativeBridge = {

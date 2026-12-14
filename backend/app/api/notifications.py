@@ -1,9 +1,9 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from typing import Optional
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_role
 from app.db.database import get_db
 from app.db.models import DevicePushToken, Notification, User
 
@@ -19,6 +19,14 @@ class RegisterPushTokenRequest(BaseModel):
 
 class MarkNotificationsReadRequest(BaseModel):
     notification_id: Optional[str] = None
+
+
+class SendOfferNotificationRequest(BaseModel):
+    target_user_id: Optional[str] = None
+    title: str = Field(min_length=1, max_length=180)
+    body: str = Field(min_length=1, max_length=600)
+    promo_code: Optional[str] = Field(default=None, max_length=40)
+    target_tab: str = Field(default="search", pattern="^(search|parcel)$")
 
 
 @router.post("/register-token")
@@ -139,3 +147,42 @@ def mark_notifications_read(
     q.update({"is_read": True})
     db.commit()
     return {"ok": True}
+
+
+@router.post("/send-offer")
+def send_offer_notification(
+    payload: SendOfferNotificationRequest,
+    _: User = Depends(require_role("admin", "superadmin")),
+    db: Session = Depends(get_db),
+):
+    """Send an offer notification to a specific user or all active passengers."""
+    promo_clean = (payload.promo_code or "").strip() or None
+    data = {
+        "targetTab": payload.target_tab,
+        "promoCode": promo_clean or "",
+        "source": "admin_offer",
+    }
+
+    if payload.target_user_id and payload.target_user_id.strip():
+        target = db.query(User).filter(User.id == payload.target_user_id.strip(), User.is_active == True).first()  # noqa: E712
+        if not target:
+            raise HTTPException(status_code=404, detail="Target user not found")
+        recipients = [target]
+    else:
+        recipients = db.query(User).filter(User.role == "passenger", User.is_active == True).all()  # noqa: E712
+
+    for u in recipients:
+        db.add(
+            Notification(
+                user_id=u.id,
+                title=payload.title.strip(),
+                body=payload.body.strip(),
+                event_type="offer_promo",
+                reference_id=promo_clean,
+                data=data,
+                is_read=False,
+                push_status="pending",
+            )
+        )
+    db.commit()
+    return {"ok": True, "count": len(recipients)}

@@ -222,7 +222,8 @@
 
       rides: [],
       seatBookings: [],
-      parcelBookings: []
+      parcelBookings: [],
+      notifications: []
     };
   }
 
@@ -1436,7 +1437,12 @@
       if (error) return { ok: false, error: error.message, unreadCount: 0, notifications: [], devices: [] };
       return data || { ok: true, unreadCount: 0, notifications: [], devices: [] };
     }
-    return { ok: true, unreadCount: 0, notifications: [], devices: [] };
+    const localState = loadState();
+    const items = (Array.isArray(localState.notifications) ? localState.notifications : [])
+      .filter(n => n.userId === userId)
+      .slice(0, limit);
+    const unreadCount = items.filter(n => !n.isRead).length;
+    return { ok: true, unreadCount, notifications: items, devices: [] };
   }
 
   async function markNotificationsRead(userId, notificationId = null) {
@@ -1449,7 +1455,72 @@
       if (error) return { ok: false, error: error.message };
       return data || { ok: true };
     }
+    const localState = loadState();
+    if (Array.isArray(localState.notifications)) {
+      localState.notifications.forEach(n => {
+        if (n.userId === userId && (!notificationId || n.id === notificationId)) {
+          n.isRead = true;
+        }
+      });
+      saveState(localState);
+    }
     return { ok: true };
+  }
+
+  async function sendOfferNotification(actorId, payload) {
+    if (!actorId) return { ok: false, error: 'Please sign in as Admin first.' };
+    const title = String(payload?.title || '').trim();
+    const body = String(payload?.body || '').trim();
+    const promoCode = String(payload?.promoCode || '').trim();
+    const targetTab = String(payload?.targetTab || 'search').trim() || 'search';
+    const targetUserId = String(payload?.targetUserId || '').trim() || null;
+    if (!title || !body) {
+      return { ok: false, error: 'Offer title and message are required.' };
+    }
+
+    if (supabaseClient) {
+      const { data, error } = await supabaseClient.rpc('dailycab_send_offer_notification', {
+        p_actor_id: actorId,
+        p_target_user_id: targetUserId,
+        p_title: title,
+        p_body: body,
+        p_promo_code: promoCode || null,
+        p_target_tab: targetTab
+      });
+      if (error) return { ok: false, error: error.message };
+      if (data && data.ok && Array.isArray(data.notificationIds)) {
+        data.notificationIds.slice(0, 10).forEach(nid => {
+          flushPendingPushNotifications(nid).catch(() => {});
+        });
+      }
+      return data || { ok: false, error: 'Could not send offer.' };
+    }
+
+    const localState = loadState();
+    if (!Array.isArray(localState.notifications)) localState.notifications = [];
+    const recipients = targetUserId
+      ? (localState.users || []).filter(u => u.id === targetUserId)
+      : (localState.users || []).filter(u => u.role === 'passenger');
+    if (recipients.length === 0) {
+      return { ok: false, error: 'No matching active recipient found.' };
+    }
+    const nowIso = new Date().toISOString();
+    recipients.forEach(u => {
+      localState.notifications.unshift({
+        id: generateId('ntf'),
+        userId: u.id,
+        title,
+        body,
+        eventType: 'offer_promo',
+        referenceId: promoCode || null,
+        data: { targetTab, promoCode, source: 'admin_offer' },
+        isRead: false,
+        pushStatus: 'local',
+        createdAt: nowIso
+      });
+    });
+    saveState(localState);
+    return { ok: true, count: recipients.length };
   }
 
   async function sendTestPushNotification(userId) {
@@ -1657,6 +1728,7 @@
     unregisterPushToken,
     listNotifications,
     markNotificationsRead,
+    sendOfferNotification,
     sendTestPushNotification,
     flushPendingPushNotifications,
     generateId,
