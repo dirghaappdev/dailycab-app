@@ -343,18 +343,13 @@
   <div id="app-shell" class="hidden min-h-screen bg-slate-50">
     <div id="app-frame" class="min-h-screen flex flex-col bg-slate-50">
 
-      <!-- Top App Bar (Option 1: Azure Blue + Official Logo + Logo Leaf Green) -->
+      <!-- Top App Bar (Option 1: Azure Blue + Logo without brand name text) -->
       <header class="sticky top-0 z-40 bg-brand-blue text-white border-b-4 border-brand-green px-4 sm:px-6 h-16 flex items-center justify-between shrink-0 shadow-md">
         <div class="flex items-center gap-3 min-w-0">
-          <div class="w-10 h-10 rounded-xl bg-brand-cream border border-white/60 overflow-hidden shadow-sm shrink-0 flex items-center justify-center">
+          <div class="w-11 h-11 rounded-xl bg-brand-cream border border-white/60 overflow-hidden shadow-sm shrink-0 flex items-center justify-center">
             <img src="assets/dailycab-logo.jpg" alt="Daily Cab Logo" class="w-full h-full object-cover">
           </div>
-          <div class="min-w-0">
-            <div class="flex items-center gap-2">
-              <span class="font-display font-black text-lg tracking-tight text-white truncate">daily cab</span>
-            </div>
-            <div class="text-[11px] text-blue-100 truncate" id="header-user-greeting"></div>
-          </div>
+          <div class="text-xs font-semibold text-blue-100 truncate" id="header-user-greeting"></div>
         </div>
 
         <div class="flex items-center gap-2 shrink-0">
@@ -430,15 +425,15 @@
 
   <!-- Supabase JS SDK (primary live PostgreSQL cloud database) -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="supabase-config.js?v=opt1_26"></script>
+  <script src="supabase-config.js?v=opt1_27"></script>
 
   <!-- Firebase Compat SDK (optional alternative cloud database) -->
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-  <script src="firebase-config.js?v=opt1_26"></script>
+  <script src="firebase-config.js?v=opt1_27"></script>
 
   <!-- Scripts (cache-busted so browser always loads latest Option 1 theme) -->
-  <script src="portal-store.js?v=opt1_26"></script>
-  <script src="portal.js?v=opt1_26"></script>
+  <script src="portal-store.js?v=opt1_27"></script>
+  <script src="portal.js?v=opt1_27"></script>
 </body>
 </html>

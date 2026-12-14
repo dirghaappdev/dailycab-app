@@ -76,16 +76,11 @@ export default function DashboardPage() {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <div className={mobilePreview ? 'max-w-[430px] mx-auto my-4 rounded-3xl border-4 border-brand-blue overflow-hidden shadow-2xl bg-slate-50' : 'min-h-screen flex flex-col'}>
-        {/* Top App Bar (Option 1: Azure Blue + Official Logo + Logo Leaf Green) */}
+        {/* Top App Bar (Option 1: Azure Blue + Logo without brand name text) */}
         <header className="sticky top-0 z-40 bg-brand-blue text-white border-b-4 border-brand-green px-4 sm:px-6 h-16 flex items-center justify-between shadow-md">
           <div className="flex items-center gap-3">
-            <img src="/dailycab-logo.jpg" alt="Daily Cab Logo" className="w-10 h-10 rounded-xl object-cover border border-white/60 shadow-sm" />
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-black text-lg text-white">daily cab</span>
-              </div>
-              <div className="text-[11px] text-blue-100">{user.name} • {user.phone}</div>
-            </div>
+            <img src="/dailycab-logo.jpg" alt="Daily Cab Logo" className="w-11 h-11 rounded-xl object-cover border border-white/60 shadow-sm" />
+            <div className="text-xs font-semibold text-blue-100">{user.name} • {user.phone}</div>
           </div>
 
           <div className="flex items-center gap-2">
