@@ -35,6 +35,7 @@ def _serialize_ride_with_stats(db: Session, ride: Ride) -> RideOut:
         destination=ride.destination,
         pickup_point=ride.pickup_point or "",
         drop_point=ride.drop_point or "",
+        via_points=list(ride.via_points or []),
         vehicle_name=ride.vehicle_name,
         capacity=ride.capacity,
         price_per_seat=ride.price_per_seat,
@@ -62,14 +63,25 @@ def list_or_search_rides(
         query = query.filter(Ride.ride_date >= date.today())
     if travel_date:
         query = query.filter(Ride.ride_date == travel_date)
-    if source:
-        query = query.filter(Ride.source.ilike(f"%{source.strip()}%"))
-    if destination:
-        query = query.filter(Ride.destination.ilike(f"%{destination.strip()}%"))
     if parcel_only:
         query = query.filter(Ride.parcel_enabled == True)  # noqa: E712
 
     rides = query.order_by(Ride.ride_date.asc(), Ride.departure_time.asc()).all()
+    src_q = source.strip().lower() if source else ""
+    dst_q = destination.strip().lower() if destination else ""
+    if src_q or dst_q:
+        matched = []
+        for r in rides:
+            stops = [r.source, *(r.via_points or []), r.destination]
+            s_idx = next((i for i, st in enumerate(stops) if src_q in st.lower()), -1) if src_q else 0
+            if s_idx < 0 or (src_q and s_idx >= len(stops) - 1):
+                continue
+            if dst_q:
+                d_idx = next((i for i in range(s_idx + 1, len(stops)) if dst_q in stops[i].lower()), -1)
+                if d_idx < 0:
+                    continue
+            matched.append(r)
+        rides = matched
     return [_serialize_ride_with_stats(db, r) for r in rides]
 
 
@@ -87,6 +99,7 @@ def create_ride(
         destination=payload.destination.strip(),
         pickup_point=payload.pickup_point.strip(),
         drop_point=payload.drop_point.strip(),
+        via_points=[v.strip() for v in payload.via_points if v and v.strip()],
         vehicle_name=payload.vehicle_name.strip(),
         capacity=payload.capacity,
         price_per_seat=payload.price_per_seat,

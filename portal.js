@@ -789,13 +789,29 @@
 
   function filterUpcomingRides(requireParcel = false) {
     const today = Store.getOffsetDate(0);
+    const srcQ = (passengerSearchFilter.source || '').trim().toLowerCase();
+    const dstQ = (passengerSearchFilter.destination || '').trim().toLowerCase();
     return state.rides
       .filter(r => r.date >= today)
       .filter(r => !requireParcel || r.parcelEnabled)
       .filter(r => {
         if (passengerSearchFilter.date && r.date !== passengerSearchFilter.date) return false;
-        if (passengerSearchFilter.source && !r.source.toLowerCase().includes(passengerSearchFilter.source.toLowerCase())) return false;
-        if (passengerSearchFilter.destination && !r.destination.toLowerCase().includes(passengerSearchFilter.destination.toLowerCase())) return false;
+        if (srcQ || dstQ) {
+          const via = Array.isArray(r.viaPoints) ? r.viaPoints : [];
+          const stops = [r.source, ...via, r.destination].filter(Boolean);
+          const sIdx = srcQ ? stops.findIndex(s => s.toLowerCase().includes(srcQ)) : 0;
+          if (sIdx < 0 || (srcQ && sIdx >= stops.length - 1)) return false;
+          if (dstQ) {
+            let dIdx = -1;
+            for (let i = sIdx + 1; i < stops.length; i += 1) {
+              if (stops[i].toLowerCase().includes(dstQ)) {
+                dIdx = i;
+                break;
+              }
+            }
+            if (dIdx < 0) return false;
+          }
+        }
         return true;
       })
       .sort((a, b) => (a.date + a.departureTime).localeCompare(b.date + b.departureTime));
@@ -958,6 +974,11 @@
             <span class="px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-brand-blueDeep font-medium">
               <i class="fa-solid fa-car text-brand-blue mr-1.5"></i>${escapeHtml(ride.vehicleName)}
             </span>
+            ${Array.isArray(ride.viaPoints) && ride.viaPoints.length > 0 ? `
+              <span class="px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200 text-sky-900 font-medium">
+                <i class="fa-solid fa-road text-brand-blue mr-1"></i>Via: ${escapeHtml(ride.viaPoints.join(' → '))}
+              </span>
+            ` : ''}
             ${ride.pickupPoint || ride.dropPoint ? `
               <span class="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 font-medium">
                 <i class="fa-solid fa-location-dot text-emerald-600 mr-1"></i>${escapeHtml(ride.pickupPoint || ride.source)} → ${escapeHtml(ride.dropPoint || ride.destination)}
@@ -1022,6 +1043,22 @@
     return list;
   }
 
+  function getBookingPointsForRide(ride, mode, preferredPoint = '') {
+    const primaryCity = mode === 'pickup' ? ride.source : ride.destination;
+    const pts = [...getRoutePointsForCity(primaryCity)];
+    const via = Array.isArray(ride.viaPoints) ? ride.viaPoints : [];
+    via.forEach(vCity => {
+      getRoutePointsForCity(vCity).forEach(pt => {
+        const label = pt.toLowerCase().includes(vCity.toLowerCase()) ? `${pt} (Via)` : `${vCity} — ${pt} (Via)`;
+        if (!pts.includes(label)) pts.push(label);
+      });
+    });
+    if (preferredPoint && !pts.includes(preferredPoint)) {
+      pts.unshift(preferredPoint);
+    }
+    return pts;
+  }
+
   // --- Seat Booking Modal ---
   window.openSeatBookingModal = function (rideId) {
     const ride = state.rides.find(r => r.id === rideId);
@@ -1083,17 +1120,17 @@
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Pickup Point (${escapeHtml(ride.source)})</label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Pickup Point (${escapeHtml(ride.source)}${Array.isArray(ride.viaPoints) && ride.viaPoints.length ? ' / Via' : ''})</label>
               <select id="bk-pickup" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
-                ${getRoutePointsForCity(ride.source, ctx.pickupPoint).map(pt => `
+                ${getBookingPointsForRide(ride, 'pickup', ctx.pickupPoint).map(pt => `
                   <option value="${escapeHtml(pt)}" ${ctx.pickupPoint === pt ? 'selected' : ''}>${escapeHtml(pt)}</option>
                 `).join('')}
               </select>
             </div>
             <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Drop Point (${escapeHtml(ride.destination)})</label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Drop Point (${escapeHtml(ride.destination)}${Array.isArray(ride.viaPoints) && ride.viaPoints.length ? ' / Via' : ''})</label>
               <select id="bk-drop" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
-                ${getRoutePointsForCity(ride.destination, ctx.dropPoint).map(pt => `
+                ${getBookingPointsForRide(ride, 'drop', ctx.dropPoint).map(pt => `
                   <option value="${escapeHtml(pt)}" ${ctx.dropPoint === pt ? 'selected' : ''}>${escapeHtml(pt)}</option>
                 `).join('')}
               </select>
@@ -1788,6 +1825,38 @@
   }
 
   // --- Admin Post & Manage Rides View ---
+  let adminDraftViaPoints = [];
+
+  window.updateAdminViaPreview = function () {
+    const src = (document.getElementById('adm-ride-src')?.value || 'Source').trim();
+    const dst = (document.getElementById('adm-ride-dst')?.value || 'Destination').trim();
+    const customRaw = (document.getElementById('adm-ride-via-custom')?.value || '').trim();
+    const customList = customRaw ? customRaw.split(',').map(s => s.trim()).filter(Boolean) : [];
+    const combined = [...adminDraftViaPoints];
+    customList.forEach(c => {
+      if (!combined.some(x => x.toLowerCase() === c.toLowerCase())) combined.push(c);
+    });
+    const prevEl = document.getElementById('adm-via-route-preview');
+    if (prevEl) {
+      prevEl.textContent = [src, ...combined, dst].filter(Boolean).join(' → ');
+    }
+  };
+
+  window.toggleAdminViaPoint = function (city) {
+    const idx = adminDraftViaPoints.indexOf(city);
+    if (idx >= 0) adminDraftViaPoints.splice(idx, 1);
+    else adminDraftViaPoints.push(city);
+
+    document.querySelectorAll('[data-via-chip]').forEach(btn => {
+      const c = btn.getAttribute('data-via-chip');
+      const active = adminDraftViaPoints.includes(c);
+      btn.className = active
+        ? 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-brand-blue text-white border border-brand-blue shadow-sm transition'
+        : 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-50 hover:bg-blue-50 text-slate-700 border border-blue-200 transition';
+    });
+    updateAdminViaPreview();
+  };
+
   window.refreshAdminRidePoints = function (which = 'both') {
     if (which === 'both' || which === 'pickup') {
       const src = document.getElementById('adm-ride-src')?.value || '';
@@ -1805,6 +1874,7 @@
         dropSel.innerHTML = pts.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
       }
     }
+    updateAdminViaPreview();
   };
 
   function renderAdminRidesView() {
@@ -1889,6 +1959,34 @@
                 class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
             </div>
 
+            <!-- Via Points (Intermediate Stops for Alternate Routes) -->
+            <div class="sm:col-span-2 lg:col-span-3 p-3.5 rounded-2xl bg-blue-50/60 border border-blue-200 space-y-2.5">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <label class="block text-xs font-bold text-brand-blueDeep">
+                  <i class="fa-solid fa-road text-brand-blue mr-1"></i>Via Points / Route Stops (Optional)
+                </label>
+                <span id="adm-via-route-preview" class="text-[11px] font-bold text-brand-blue">
+                  ${escapeHtml([defaultSrc, ...adminDraftViaPoints, defaultDst].join(' → '))}
+                </span>
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                ${(state.backendConfig.popularCities || []).map(c => {
+                  const active = adminDraftViaPoints.includes(c);
+                  return `
+                    <button type="button" data-via-chip="${escapeHtml(c)}" onclick="toggleAdminViaPoint('${escapeHtml(c)}')"
+                      class="${active
+                        ? 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-brand-blue text-white border border-brand-blue shadow-sm transition'
+                        : 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-50 hover:bg-blue-50 text-slate-700 border border-blue-200 transition'}">
+                      ${escapeHtml(c)}
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+              <input id="adm-ride-via-custom" type="text" oninput="updateAdminViaPreview()"
+                placeholder="Or add custom via stops (comma-separated, e.g. Loni, Shirur)"
+                class="w-full px-3.5 py-2 rounded-xl bg-white border border-blue-200 text-xs text-slate-900 placeholder-slate-400">
+            </div>
+
             <div class="sm:col-span-2 lg:col-span-3 flex items-center justify-between gap-3 pt-1">
               <label class="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
                 <input id="adm-ride-parcel" type="checkbox" checked class="accent-blue-600 w-4 h-4">
@@ -1916,6 +2014,11 @@
                         ${escapeHtml(Store.formatDateLabel(ride.date))} • ${escapeHtml(Store.formatTime12h(ride.departureTime))}
                       </div>
                       <div class="font-display font-bold text-base text-brand-blueDeep">${escapeHtml(ride.source)} → ${escapeHtml(ride.destination)}</div>
+                      ${Array.isArray(ride.viaPoints) && ride.viaPoints.length > 0 ? `
+                        <div class="text-[11px] font-semibold text-brand-blue mt-0.5">
+                          <i class="fa-solid fa-road mr-1"></i>Via: ${escapeHtml(ride.viaPoints.join(' → '))}
+                        </div>
+                      ` : ''}
                       ${ride.pickupPoint || ride.dropPoint ? `
                         <div class="text-[11px] font-semibold text-emerald-800 mt-0.5">
                           <i class="fa-solid fa-location-dot mr-1"></i>${escapeHtml(ride.pickupPoint || ride.source)} → ${escapeHtml(ride.dropPoint || ride.destination)}
@@ -1952,6 +2055,14 @@
   window.handleAdminCreateRide = function (e) {
     e.preventDefault();
     const user = getCurrentUser();
+    const customVia = (document.getElementById('adm-ride-via-custom')?.value || '')
+      .split(',')
+      .map(s => s.trim())
+      .filter(Boolean);
+    const viaPoints = [...adminDraftViaPoints];
+    customVia.forEach(c => {
+      if (!viaPoints.some(x => x.toLowerCase() === c.toLowerCase())) viaPoints.push(c);
+    });
     const newRide = {
       id: Store.generateId('ride'),
       adminId: user.id,
@@ -1961,6 +2072,7 @@
       destination: document.getElementById('adm-ride-dst').value.trim(),
       pickupPoint: document.getElementById('adm-ride-pickup')?.value || '',
       dropPoint: document.getElementById('adm-ride-drop')?.value || '',
+      viaPoints,
       vehicleName: document.getElementById('adm-ride-vehicle').value.trim(),
       capacity: Math.max(1, Number(document.getElementById('adm-ride-cap').value || 4)),
       pricePerSeat: Math.max(50, Number(document.getElementById('adm-ride-price').value || 550)),
@@ -1968,6 +2080,7 @@
       notes: document.getElementById('adm-ride-notes').value.trim()
     };
     state.rides.unshift(newRide);
+    adminDraftViaPoints = [];
     showToast(`Ride ${newRide.source} → ${newRide.destination} published!`, 'success');
     saveAndRender();
   };

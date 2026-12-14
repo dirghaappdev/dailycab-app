@@ -90,6 +90,19 @@ export default function PassengerWorkspace({ activeTab, onTabChange }: Props) {
     return list;
   };
 
+  const getBookingPointsForRide = (ride: Ride, mode: 'pickup' | 'drop', preferred?: string) => {
+    const primary = mode === 'pickup' ? ride.source : ride.destination;
+    const pts = [...getPointsForCity(primary)];
+    (ride.via_points || []).forEach((vCity) => {
+      getPointsForCity(vCity).forEach((pt) => {
+        const label = pt.toLowerCase().includes(vCity.toLowerCase()) ? `${pt} (Via)` : `${vCity} — ${pt} (Via)`;
+        if (!pts.includes(label)) pts.push(label);
+      });
+    });
+    if (preferred && !pts.includes(preferred)) pts.unshift(preferred);
+    return pts;
+  };
+
   const openSeatModal = (ride: Ride) => {
     setSeatRide(ride);
     setSeatStep(1);
@@ -212,6 +225,9 @@ export default function PassengerWorkspace({ activeTab, onTabChange }: Props) {
                   <div>
                     <div className="text-xs font-bold text-brand-blue">{ride.ride_date} • {ride.departure_time}</div>
                     <div className="text-lg font-bold text-brand-blueDeep">{ride.source} → {ride.destination}</div>
+                    {ride.via_points && ride.via_points.length > 0 && (
+                      <div className="text-xs font-semibold text-brand-blue">Via: {ride.via_points.join(' → ')}</div>
+                    )}
                     <div className="text-xs text-slate-600">{ride.vehicle_name} • {ride.remaining_primary_seats > 0 ? `${ride.remaining_primary_seats} of ${ride.capacity} primary seats open` : 'High Demand (Partner Cab Backup)'}</div>
                   </div>
                   <div className="text-right">
@@ -353,19 +369,23 @@ export default function PassengerWorkspace({ activeTab, onTabChange }: Props) {
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-700 mb-1">Pickup Point ({seatRide.source})</label>
+                  <label className="block text-xs text-slate-700 mb-1">
+                    Pickup Point ({seatRide.source}{seatRide.via_points && seatRide.via_points.length > 0 ? ' / Via' : ''})
+                  </label>
                   <select value={pickupPoint} onChange={(e) => setPickupPoint(e.target.value)}
                     className="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
-                    {getPointsForCity(seatRide.source, pickupPoint).map((pt) => (
+                    {getBookingPointsForRide(seatRide, 'pickup', pickupPoint).map((pt) => (
                       <option key={pt} value={pt}>{pt}</option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-700 mb-1">Drop Point ({seatRide.destination})</label>
+                  <label className="block text-xs text-slate-700 mb-1">
+                    Drop Point ({seatRide.destination}{seatRide.via_points && seatRide.via_points.length > 0 ? ' / Via' : ''})
+                  </label>
                   <select value={dropPoint} onChange={(e) => setDropPoint(e.target.value)}
                     className="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
-                    {getPointsForCity(seatRide.destination, dropPoint).map((pt) => (
+                    {getBookingPointsForRide(seatRide, 'drop', dropPoint).map((pt) => (
                       <option key={pt} value={pt}>{pt}</option>
                     ))}
                   </select>

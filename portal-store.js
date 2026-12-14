@@ -156,6 +156,7 @@
       vehicleName: 'vehicle_name',
       pickupPoint: 'pickup_point',
       dropPoint: 'drop_point',
+      viaPoints: 'via_points',
       capacity: 'capacity',
       pricePerSeat: 'price_per_seat',
       parcelEnabled: 'parcel_enabled',

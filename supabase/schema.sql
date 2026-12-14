@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS public.rides (
   vehicle_name TEXT NOT NULL,
   pickup_point TEXT NOT NULL DEFAULT '',
   drop_point TEXT NOT NULL DEFAULT '',
+  via_points JSONB NOT NULL DEFAULT '[]'::jsonb,
   capacity INTEGER NOT NULL CHECK (capacity >= 1),
   price_per_seat INTEGER NOT NULL CHECK (price_per_seat >= 0),
   parcel_enabled BOOLEAN NOT NULL DEFAULT TRUE,

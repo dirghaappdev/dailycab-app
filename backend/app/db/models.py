@@ -52,6 +52,7 @@ class Ride(Base):
     vehicle_name = Column(String(120), nullable=False)
     pickup_point = Column(String(160), nullable=False, default="")
     drop_point = Column(String(160), nullable=False, default="")
+    via_points = Column(JSON, nullable=False, default=list)
     capacity = Column(Integer, nullable=False)
     price_per_seat = Column(Integer, nullable=False)
     parcel_enabled = Column(Boolean, nullable=False, default=True)

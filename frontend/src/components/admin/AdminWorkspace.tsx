@@ -56,6 +56,8 @@ export default function AdminWorkspace({ activeTab }: Props) {
   const [destination, setDestination] = useState('Pune (Shivajinagar)');
   const [pickupPoint, setPickupPoint] = useState('Shrirampur Bus Stand');
   const [dropPoint, setDropPoint] = useState('Shivajinagar Bus Stand');
+  const [viaPoints, setViaPoints] = useState<string[]>([]);
+  const [customViaText, setCustomViaText] = useState('');
   const [vehicleName, setVehicleName] = useState('Maruti Ertiga AC');
   const [capacity, setCapacity] = useState(6);
   const [pricePerSeat, setPricePerSeat] = useState(550);
@@ -128,6 +130,11 @@ export default function AdminWorkspace({ activeTab }: Props) {
   const handleCreateRide = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) return;
+    const customList = customViaText.split(',').map((s) => s.trim()).filter(Boolean);
+    const mergedVia = [...viaPoints];
+    customList.forEach((c) => {
+      if (!mergedVia.some((x) => x.toLowerCase() === c.toLowerCase())) mergedVia.push(c);
+    });
     await api.createRide(token, {
       ride_date: rideDate,
       departure_time: departureTime,
@@ -135,12 +142,15 @@ export default function AdminWorkspace({ activeTab }: Props) {
       destination,
       pickup_point: pickupPoint,
       drop_point: dropPoint,
+      via_points: mergedVia,
       vehicle_name: vehicleName,
       capacity,
       price_per_seat: pricePerSeat,
       parcel_enabled: parcelEnabled,
       notes: '',
     });
+    setViaPoints([]);
+    setCustomViaText('');
     setToast('Ride published!');
     await loadAll();
   };
@@ -301,6 +311,43 @@ export default function AdminWorkspace({ activeTab }: Props) {
                   className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
               </div>
             </div>
+            <div className="p-3.5 rounded-2xl bg-blue-50/60 border border-blue-200 space-y-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-xs font-bold text-brand-blueDeep">Via Points / Route Stops (Optional)</span>
+                <span className="text-[11px] font-bold text-brand-blue">
+                  {[
+                    source,
+                    ...viaPoints,
+                    ...customViaText.split(',').map((s) => s.trim()).filter(Boolean),
+                    destination,
+                  ].filter(Boolean).join(' → ')}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {Object.keys(config?.route_points || {}).map((city) => {
+                  const active = viaPoints.includes(city);
+                  return (
+                    <button
+                      key={city}
+                      type="button"
+                      onClick={() => setViaPoints((prev) => (prev.includes(city) ? prev.filter((x) => x !== city) : [...prev, city]))}
+                      className={active
+                        ? 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-brand-blue text-white border border-brand-blue'
+                        : 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white text-slate-700 border border-blue-200'}
+                    >
+                      {city}
+                    </button>
+                  );
+                })}
+              </div>
+              <input
+                type="text"
+                value={customViaText}
+                onChange={(e) => setCustomViaText(e.target.value)}
+                placeholder="Or add custom via stops (comma-separated, e.g. Loni, Shirur)"
+                className="w-full px-3 py-2 rounded-xl bg-white border border-blue-200 text-xs text-slate-900"
+              />
+            </div>
             <div className="flex items-center justify-between">
               <label className="text-xs text-slate-700 flex items-center gap-2">
                 <input type="checkbox" checked={parcelEnabled} onChange={(e) => setParcelEnabled(e.target.checked)} />
@@ -319,6 +366,9 @@ export default function AdminWorkspace({ activeTab }: Props) {
                   <div>
                     <div className="text-xs text-brand-blue font-semibold">{r.ride_date} • {r.departure_time}</div>
                     <div className="font-bold text-brand-blueDeep">{r.source} → {r.destination}</div>
+                    {r.via_points && r.via_points.length > 0 && (
+                      <div className="text-[11px] font-semibold text-brand-blue">Via: {r.via_points.join(' → ')}</div>
+                    )}
                     {(r.pickup_point || r.drop_point) && (
                       <div className="text-[11px] font-semibold text-emerald-800">{r.pickup_point || r.source} → {r.drop_point || r.destination}</div>
                     )}

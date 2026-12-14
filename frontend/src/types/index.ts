@@ -24,6 +24,7 @@ export interface Ride {
   destination: string;
   pickup_point?: string;
   drop_point?: string;
+  via_points?: string[];
   vehicle_name: string;
   capacity: number;
   price_per_seat: number;
