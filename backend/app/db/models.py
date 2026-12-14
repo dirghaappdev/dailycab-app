@@ -141,6 +141,27 @@ class BackendConfig(Base):
     parcel_categories = Column(JSON, nullable=False)
     alternative_travel_baseline_per_trip = Column(Integer, nullable=False, default=1150)
     route_points = Column(JSON, nullable=False, default=dict)
+    rejection_reasons = Column(
+        JSON,
+        nullable=False,
+        default=lambda: [
+            "Passenger Not Reachable",
+            "Duplicate Booking",
+            "Travel Plan Cancelled",
+            "Seats / Cab Unavailable",
+            "Pickup Point Out of Route",
+            "Other",
+        ],
+    )
+    latest_version_name = Column(String(32), nullable=False, default="2.0.0")
+    min_supported_version_name = Column(String(32), nullable=False, default="2.0.0")
+    update_policy = Column(String(16), nullable=False, default="auto")
+    update_message = Column(
+        Text,
+        nullable=False,
+        default="A new version of DailyCab is available with faster booking and live updates.",
+    )
+    update_url = Column(String(255), nullable=False, default="https://dailycab.co.in/app.html")
     app_version = Column(String(32), nullable=False, default="2.0.0")
     updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
 

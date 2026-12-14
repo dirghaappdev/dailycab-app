@@ -7,12 +7,15 @@ import { api, ApiError } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import PinOtpInput from '@/components/PinOtpInput';
 import CitySelect from '@/components/CitySelect';
+import type { AppSplashConfig } from '@/types';
 
 export default function AuthPage() {
   const router = useRouter();
   const { user, loading, setSession } = useAuth();
 
   const [showSplash, setShowSplash] = useState(true);
+  const [appConfig, setAppConfig] = useState<AppSplashConfig | null>(null);
+  const [softDismissed, setSoftDismissed] = useState(false);
   const [authStep, setAuthStep] = useState<'phone' | 'pin' | 'otp' | 'signup'>('phone');
   const [authPhone, setAuthPhone] = useState('');
   const [password, setPassword] = useState('');
@@ -35,6 +38,9 @@ export default function AuthPage() {
   const [otpCooldown, setOtpCooldown] = useState(0);
 
   useEffect(() => {
+    const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    const versionName = (params?.get('app_version') || process.env.NEXT_PUBLIC_APP_VERSION || '2.0.0').trim();
+    api.getAppConfig(versionName, 'web').then(setAppConfig).catch(() => {});
     const t = setTimeout(() => setShowSplash(false), 2800);
     return () => clearTimeout(t);
   }, []);
@@ -476,6 +482,34 @@ export default function AuthPage() {
               )}
         </div>
       </div>
+
+      {!showSplash && appConfig && (appConfig.force_update || (appConfig.soft_update && !softDismissed)) && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-sky-950/60 backdrop-blur-sm p-4">
+          <div className="futuristic-card rounded-3xl p-6 max-w-md w-full space-y-4">
+            <div>
+              <span className={`text-[11px] font-bold uppercase tracking-wider ${appConfig.force_update ? 'text-rose-700' : 'text-brand-blue'}`}>
+                {appConfig.force_update ? 'Mandatory Update Required' : 'App Update Available'}
+              </span>
+              <h3 className="text-xl font-bold text-brand-blueDeep">DailyCab v{appConfig.latest_version_name}</h3>
+            </div>
+            <p className="text-sm text-slate-700">{appConfig.update_message}</p>
+            <div className="flex flex-col-reverse sm:flex-row gap-2">
+              {!appConfig.force_update && (
+                <button type="button" onClick={() => setSoftDismissed(true)}
+                  className="w-full sm:w-auto px-4 py-3 rounded-xl bg-blue-50 text-brand-blue text-xs font-bold">
+                  Later
+                </button>
+              )}
+              <a href={appConfig.update_url || 'https://dailycab.co.in/app.html'} target="_blank" rel="noopener noreferrer"
+                className={`w-full sm:flex-1 py-3 rounded-xl text-center text-xs font-bold uppercase ${
+                  appConfig.force_update ? 'bg-red-600 hover:bg-red-700 text-white' : 'btn-bio-electric'
+                }`}>
+                Update Now
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -108,7 +108,31 @@ export interface BackendConfig {
   parcel_categories: ParcelCategoryRule[];
   alternative_travel_baseline_per_trip: number;
   route_points?: Record<string, string[]>;
+  rejection_reasons?: string[];
+  latest_version_name?: string;
+  min_supported_version_name?: string;
+  update_policy?: 'auto' | 'soft' | 'force' | 'none';
+  update_message?: string;
+  update_url?: string;
   app_version: string;
+}
+
+export interface AppSplashConfig {
+  ok: boolean;
+  client_version_name?: string | null;
+  platform: string;
+  latest_version_name: string;
+  min_supported_version_name: string;
+  update_policy: string;
+  update_type: 'none' | 'soft' | 'force';
+  soft_update: boolean;
+  force_update: boolean;
+  update_message: string;
+  update_url: string;
+  rejection_reasons: string[];
+  booking_rules: string[];
+  parcel_rules: string[];
+  route_points: Record<string, string[]>;
 }
 
 export interface PassengerAnalytics {

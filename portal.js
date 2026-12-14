@@ -17,6 +17,8 @@
   };
   let adminRequestFilter = 'all';
   let activeModalContext = null;
+  let isForceUpdateBlocked = false;
+  let softUpdateDismissedThisSession = false;
 
   // Helpers
   function escapeHtml(str) {
@@ -2548,6 +2550,14 @@
 
   // --- Admin Backend Rules & Parcel Pricing Configurator ---
   function renderAdminRulesView() {
+    const currentUser = getCurrentUser();
+    const isSuperAdmin = currentUser && currentUser.role === 'superadmin';
+    const latestVer = state.backendConfig.latestVersionName || Store.APP_META.version;
+    const minVer = state.backendConfig.minSupportedVersionName || latestVer;
+    const updatePolicy = state.backendConfig.updatePolicy || 'auto';
+    const updateMsg = state.backendConfig.updateMessage || 'A new version of DailyCab is available with faster booking and live updates.';
+    const updateUrl = state.backendConfig.updateUrl || 'https://dailycab.co.in/app.html';
+
     return `
       <div class="space-y-6">
         <div>
@@ -2616,6 +2626,60 @@
               )}</textarea>
           </div>
 
+          ${isSuperAdmin ? `
+            <div class="pt-4 border-t border-blue-100 space-y-4">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h2 class="font-display font-bold text-base text-brand-blueDeep">
+                    <i class="fa-solid fa-code-branch mr-1.5 text-brand-blue"></i>App Version &amp; Update Policy (Super Admin Only)
+                  </h2>
+                  <p class="text-[11px] text-slate-600">
+                    Controls Soft Update / Force Update responses returned by the Splash Config API (<code>dailycab_get_app_config</code> / <code>/config/app-config</code>).
+                  </p>
+                </div>
+                <span class="self-start sm:self-auto px-2.5 py-1 rounded-full bg-blue-50 border border-blue-200 text-[11px] font-bold text-brand-blue">
+                  Web Client v${escapeHtml(Store.APP_META.version)}
+                </span>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Latest Version Name</label>
+                  <input id="cfg-latest-version" type="text" value="${escapeHtml(latestVer)}" placeholder="e.g. 2.1.0"
+                    class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm font-mono text-slate-900">
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Min Supported Version Name</label>
+                  <input id="cfg-min-version" type="text" value="${escapeHtml(minVer)}" placeholder="e.g. 2.0.0"
+                    class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm font-mono text-slate-900">
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Update Enforcement</label>
+                  <select id="cfg-update-policy"
+                    class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+                    <option value="auto" ${updatePolicy === 'auto' ? 'selected' : ''}>Auto (Below Min = Force, Below Latest = Soft)</option>
+                    <option value="soft" ${updatePolicy === 'soft' ? 'selected' : ''}>Soft Update (Below Latest = Dismissible)</option>
+                    <option value="force" ${updatePolicy === 'force' ? 'selected' : ''}>Force Update (Below Latest = Blocking)</option>
+                    <option value="none" ${updatePolicy === 'none' ? 'selected' : ''}>Disabled (No Update Prompts)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Update Prompt Message</label>
+                  <input id="cfg-update-message" type="text" value="${escapeHtml(updateMsg)}"
+                    class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Store / Update URL</label>
+                  <input id="cfg-update-url" type="url" value="${escapeHtml(updateUrl)}" placeholder="https://dailycab.co.in/app.html"
+                    class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+                </div>
+              </div>
+            </div>
+          ` : ''}
+
           <button type="button" onclick="saveBackendRules()" class="px-6 py-3 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider">
             <i class="fa-solid fa-cloud-arrow-up mr-1.5 text-brand-greenLight"></i> Save &amp; Publish Rules to App
           </button>
@@ -2659,6 +2723,30 @@
         state.backendConfig.routePoints = nextPoints;
         state.backendConfig.popularCities = nextCities;
       }
+    }
+
+    const currentUser = getCurrentUser();
+    if (currentUser && currentUser.role === 'superadmin') {
+      const latestInput = (document.getElementById('cfg-latest-version')?.value || '').trim();
+      const minInput = (document.getElementById('cfg-min-version')?.value || '').trim();
+      const policyInput = (document.getElementById('cfg-update-policy')?.value || 'auto').trim();
+      const msgInput = (document.getElementById('cfg-update-message')?.value || '').trim();
+      const urlInput = (document.getElementById('cfg-update-url')?.value || '').trim();
+
+      const versionRe = /^\d+(?:\.\d+){1,2}$/;
+      if (latestInput && !versionRe.test(latestInput)) {
+        showToast('Latest Version Name must look like 2.0.0 or 2.1.', 'error');
+        return;
+      }
+      if (minInput && !versionRe.test(minInput)) {
+        showToast('Min Supported Version Name must look like 2.0.0 or 1.9.', 'error');
+        return;
+      }
+      if (latestInput) state.backendConfig.latestVersionName = latestInput;
+      if (minInput) state.backendConfig.minSupportedVersionName = minInput;
+      state.backendConfig.updatePolicy = ['auto', 'soft', 'force', 'none'].includes(policyInput) ? policyInput : 'auto';
+      if (msgInput) state.backendConfig.updateMessage = msgInput;
+      if (urlInput) state.backendConfig.updateUrl = urlInput;
     }
 
     showToast('Live backend rules & parcel rates updated!', 'success');
@@ -3679,10 +3767,107 @@
     `;
   };
 
-  window.closeModal = function () {
+  window.closeModal = function (forceClose = false) {
+    if (isForceUpdateBlocked && !forceClose) return;
     const modalRoot = document.getElementById('modal-root');
     modalRoot.classList.add('hidden');
     modalRoot.classList.remove('flex');
+  };
+
+  window.dismissSoftUpdateModal = function () {
+    softUpdateDismissedThisSession = true;
+    closeModal(true);
+  };
+
+  window.bypassForceUpdateForSuperAdmin = function () {
+    const user = getCurrentUser();
+    if (!user || user.role !== 'superadmin') return;
+    isForceUpdateBlocked = false;
+    closeModal(true);
+    navigateTo('rules');
+  };
+
+  window.renderAppUpdateModal = function (appCfg) {
+    if (!appCfg) return;
+    if (appCfg.updateType === 'none') return;
+    if (appCfg.updateType === 'soft' && softUpdateDismissedThisSession) return;
+
+    const isForce = appCfg.updateType === 'force' || Boolean(appCfg.forceUpdate);
+    isForceUpdateBlocked = isForce;
+    const currentUser = getCurrentUser();
+    const isSuperAdmin = currentUser && currentUser.role === 'superadmin';
+
+    const modalRoot = document.getElementById('modal-root');
+    const modalCard = document.getElementById('modal-card');
+    if (!modalRoot || !modalCard) return;
+    modalRoot.classList.remove('hidden');
+    modalRoot.classList.add('flex');
+
+    const safeUrl = escapeHtml(appCfg.updateUrl || 'https://dailycab.co.in/app.html');
+    const reloadUrl = `${window.location.pathname}?v=${encodeURIComponent(appCfg.latestVersionName || Date.now())}`;
+
+    modalCard.innerHTML = `
+      <div class="space-y-4">
+        <div class="flex items-start justify-between gap-2">
+          <div class="flex items-center gap-3">
+            <div class="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${isForce ? 'bg-rose-100 text-rose-700' : 'bg-blue-100 text-brand-blue'}">
+              <i class="fa-solid ${isForce ? 'fa-triangle-exclamation' : 'fa-arrow-up-from-bracket'} text-lg"></i>
+            </div>
+            <div>
+              <span class="text-[11px] font-bold uppercase tracking-wider ${isForce ? 'text-rose-700' : 'text-brand-blue'}">
+                ${isForce ? 'Mandatory Update Required' : 'App Update Available'}
+              </span>
+              <h3 class="font-display font-bold text-xl text-brand-blueDeep">
+                DailyCab v${escapeHtml(appCfg.latestVersionName || '')}
+              </h3>
+            </div>
+          </div>
+          ${!isForce ? `
+            <button type="button" onclick="dismissSoftUpdateModal()" class="w-8 h-8 rounded-full bg-blue-50 text-brand-blueDeep flex items-center justify-center">
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          ` : ''}
+        </div>
+
+        <p class="text-sm text-slate-700 leading-relaxed">
+          ${escapeHtml(appCfg.updateMessage || 'A new version of DailyCab is available.')}
+        </p>
+
+        <div class="p-3.5 rounded-2xl bg-slate-50 border border-blue-200 grid grid-cols-2 gap-3 text-xs">
+          <div>
+            <div class="text-slate-500">Installed Version</div>
+            <div class="font-mono font-bold text-slate-900">v${escapeHtml(appCfg.clientVersionName || Store.APP_META.version)}</div>
+          </div>
+          <div>
+            <div class="text-slate-500">${isForce ? 'Required Minimum' : 'Latest Version'}</div>
+            <div class="font-mono font-bold ${isForce ? 'text-rose-700' : 'text-brand-blue'}">v${escapeHtml(isForce ? (appCfg.minSupportedVersionName || appCfg.latestVersionName) : appCfg.latestVersionName)}</div>
+          </div>
+        </div>
+
+        <div class="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 pt-1">
+          ${!isForce ? `
+            <button type="button" onclick="dismissSoftUpdateModal()"
+              class="w-full sm:w-auto px-5 py-3 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-xs font-bold text-brand-blue text-center">
+              Later
+            </button>
+          ` : ''}
+          <a href="${safeUrl}" target="_blank" rel="noopener"
+            onclick="if (window.location.protocol !== 'file:') { setTimeout(() => window.location.replace('${escapeHtml(reloadUrl)}'), 150); }"
+            class="w-full sm:flex-1 px-4 py-3 rounded-xl ${isForce ? 'bg-red-600 hover:bg-red-700 text-white' : 'btn-bio-electric'} font-bold text-xs uppercase tracking-wider text-center inline-flex items-center justify-center gap-2">
+            <i class="fa-solid fa-download"></i>
+            <span>Update Now</span>
+          </a>
+        </div>
+
+        ${isForce && isSuperAdmin ? `
+          <div class="pt-2 border-t border-blue-100 text-center">
+            <button type="button" onclick="bypassForceUpdateForSuperAdmin()" class="text-[11px] font-semibold text-brand-blue hover:underline">
+              Super Admin: Open Rules &amp; Rates to adjust version policy
+            </button>
+          </div>
+        ` : ''}
+      </div>
+    `;
   };
 
   window.renderApp = renderApp;
@@ -4283,6 +4468,27 @@
 
     const splashEl = document.getElementById('app-splash');
     const splashVid = document.getElementById('splash-video');
+    const urlParams = new URLSearchParams(window.location.search || '');
+    const effectiveClientVersion = (urlParams.get('app_version') || Store.APP_META.version || '2.0.0').trim();
+    let pendingAppConfig = null;
+    let splashFinished = !splashEl;
+
+    const applySplashAppConfig = () => {
+      if (!splashFinished || !pendingAppConfig) return;
+      if (pendingAppConfig.forceUpdate || pendingAppConfig.softUpdate) {
+        window.renderAppUpdateModal(pendingAppConfig);
+      }
+    };
+
+    if (Store.fetchAppConfig) {
+      Store.fetchAppConfig(effectiveClientVersion, 'web')
+        .then((cfg) => {
+          pendingAppConfig = cfg;
+          applySplashAppConfig();
+        })
+        .catch(() => {});
+    }
+
     if (splashEl) {
       let closedSplash = false;
       const dismissSplash = () => {
@@ -4291,7 +4497,9 @@
         splashEl.classList.add('opacity-0');
         setTimeout(() => {
           splashEl.classList.add('hidden');
-          if (!getCurrentUser()) {
+          splashFinished = true;
+          applySplashAppConfig();
+          if (!getCurrentUser() && !isForceUpdateBlocked) {
             document.getElementById('auth-phone')?.focus();
           }
         }, 320);

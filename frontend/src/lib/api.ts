@@ -154,6 +154,10 @@ export const api = {
     ),
 
   // Backend Rules & Config
+  getAppConfig: (versionName = '2.0.0', platform = 'web') =>
+    request<import('@/types').AppSplashConfig>(
+      `/config/app-config?version_name=${encodeURIComponent(versionName)}&platform=${encodeURIComponent(platform)}`
+    ),
   getRules: () => request<BackendConfig>('/config/rules'),
   updateRules: (token: string, payload: Partial<BackendConfig>) =>
     request<BackendConfig>('/config/rules', { method: 'PUT', body: JSON.stringify(payload) }, token),

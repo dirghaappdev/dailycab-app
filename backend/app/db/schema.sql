@@ -135,6 +135,13 @@ CREATE TABLE IF NOT EXISTS backend_config (
   parcel_types JSONB NOT NULL,
   parcel_categories JSONB NOT NULL,
   alternative_travel_baseline_per_trip INTEGER NOT NULL DEFAULT 1150,
+  route_points JSONB NOT NULL DEFAULT '{}'::jsonb,
+  rejection_reasons JSONB NOT NULL DEFAULT '["Passenger Not Reachable","Duplicate Booking","Travel Plan Cancelled","Seats / Cab Unavailable","Pickup Point Out of Route","Other"]'::jsonb,
+  latest_version_name VARCHAR(32) NOT NULL DEFAULT '2.0.0',
+  min_supported_version_name VARCHAR(32) NOT NULL DEFAULT '2.0.0',
+  update_policy VARCHAR(16) NOT NULL DEFAULT 'auto',
+  update_message TEXT NOT NULL DEFAULT 'A new version of DailyCab is available with faster booking and live updates.',
+  update_url VARCHAR(255) NOT NULL DEFAULT 'https://dailycab.co.in/app.html',
   app_version VARCHAR(32) NOT NULL DEFAULT '2.0.0',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

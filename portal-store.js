@@ -191,6 +191,11 @@
           { id: 'Perishable', label: 'Perishable / Food', multiplier: 1.15 }
         ],
         rejectionReasons: [...REJECTION_REASONS],
+        latestVersionName: APP_META.version,
+        minSupportedVersionName: APP_META.version,
+        updatePolicy: 'auto',
+        updateMessage: 'A new version of DailyCab is available with faster booking and live updates.',
+        updateUrl: 'https://dailycab.co.in/app.html',
         // Comparison baseline for passenger savings analytics
         alternativeTravelBaselinePerTrip: 1150, // average private cab share / multi-leg bus+auto cost
         popularCities: [
@@ -321,7 +326,12 @@
       alternativeTravelBaselinePerTrip: 'alternative_travel_baseline_per_trip',
       popularCities: 'popular_cities',
       routePoints: 'route_points',
-      rejectionReasons: 'rejection_reasons'
+      rejectionReasons: 'rejection_reasons',
+      latestVersionName: 'latest_version_name',
+      minSupportedVersionName: 'min_supported_version_name',
+      updatePolicy: 'update_policy',
+      updateMessage: 'update_message',
+      updateUrl: 'update_url'
     }
   };
 
@@ -574,9 +584,14 @@
       const cfgSerialized = JSON.stringify(cfgRow);
       if (replaceAll || cloudSnapshot.backendConfig !== cfgSerialized) {
         let { error } = await supabaseClient.from('backend_config').upsert(cfgRow);
-        if (error && String(error.message || '').includes('rejection_reasons')) {
+        if (error && /rejection_reasons|latest_version_name|min_supported_version_name|update_policy|update_message|update_url/.test(String(error.message || ''))) {
           const fallbackCfgRow = { ...cfgRow };
           delete fallbackCfgRow.rejection_reasons;
+          delete fallbackCfgRow.latest_version_name;
+          delete fallbackCfgRow.min_supported_version_name;
+          delete fallbackCfgRow.update_policy;
+          delete fallbackCfgRow.update_message;
+          delete fallbackCfgRow.update_url;
           ({ error } = await supabaseClient.from('backend_config').upsert(fallbackCfgRow));
         }
         if (error) throw error;
@@ -1508,10 +1523,103 @@
     return `${h}:${mStr} ${ampm}`;
   }
 
+  function compareVersions(v1, v2) {
+    const parse = (val) => String(val || '0')
+      .trim()
+      .replace(/^v/i, '')
+      .split('.')
+      .map(seg => {
+        const m = seg.match(/^\d+/);
+        return m ? parseInt(m[0], 10) : 0;
+      });
+    const p1 = parse(v1);
+    const p2 = parse(v2);
+    const len = Math.max(p1.length, p2.length, 3);
+    for (let i = 0; i < len; i++) {
+      const a = p1[i] || 0;
+      const b = p2[i] || 0;
+      if (a < b) return -1;
+      if (a > b) return 1;
+    }
+    return 0;
+  }
+
+  function buildAppConfigResponse(cfg, clientVersion = APP_META.version, platform = 'web') {
+    const cleanClient = String(clientVersion || '').trim();
+    const latest = String(cfg?.latestVersionName || APP_META.version).trim() || APP_META.version;
+    const minSup = String(cfg?.minSupportedVersionName || latest).trim() || latest;
+    const policy = String(cfg?.updatePolicy || 'auto').trim() || 'auto';
+    let updateType = 'none';
+
+    if (cleanClient && policy !== 'none') {
+      if (compareVersions(cleanClient, minSup) < 0) {
+        updateType = 'force';
+      } else if (compareVersions(cleanClient, latest) < 0) {
+        updateType = policy === 'force' ? 'force' : 'soft';
+      }
+    }
+
+    return {
+      ok: true,
+      clientVersionName: cleanClient,
+      platform,
+      latestVersionName: latest,
+      minSupportedVersionName: minSup,
+      updatePolicy: policy,
+      updateType,
+      softUpdate: updateType === 'soft',
+      forceUpdate: updateType === 'force',
+      updateMessage: String(cfg?.updateMessage || 'A new version of DailyCab is available with faster booking and live updates.'),
+      updateUrl: String(cfg?.updateUrl || 'https://dailycab.co.in/app.html'),
+      rejectionReasons: Array.isArray(cfg?.rejectionReasons) && cfg.rejectionReasons.length ? cfg.rejectionReasons : [...REJECTION_REASONS],
+      bookingRules: Array.isArray(cfg?.bookingRules) ? cfg.bookingRules : [],
+      parcelRules: Array.isArray(cfg?.parcelRules) ? cfg.parcelRules : [],
+      routePoints: cfg?.routePoints || {}
+    };
+  }
+
+  async function fetchAppConfig(clientVersion = APP_META.version, platform = 'web') {
+    const localCfg = loadState().backendConfig || createSeedState().backendConfig;
+    const sb = getSupabaseConfig();
+    if (supabaseClient || (sb.configured && window.supabase && typeof window.supabase.createClient === 'function')) {
+      try {
+        const client = supabaseClient || window.supabase.createClient(sb.config.url, sb.config.anonKey);
+        const { data, error } = await client.rpc('dailycab_get_app_config', {
+          p_client_version: String(clientVersion || APP_META.version),
+          p_platform: String(platform || 'web')
+        });
+        if (!error && data && data.ok) {
+          return {
+            ok: true,
+            clientVersionName: data.client_version_name || clientVersion,
+            platform: data.platform || platform,
+            latestVersionName: data.latest_version_name || APP_META.version,
+            minSupportedVersionName: data.min_supported_version_name || APP_META.version,
+            updatePolicy: data.update_policy || 'auto',
+            updateType: data.update_type || 'none',
+            softUpdate: Boolean(data.soft_update),
+            forceUpdate: Boolean(data.force_update),
+            updateMessage: data.update_message || localCfg.updateMessage,
+            updateUrl: data.update_url || localCfg.updateUrl,
+            rejectionReasons: Array.isArray(data.rejection_reasons) && data.rejection_reasons.length ? data.rejection_reasons : [...REJECTION_REASONS],
+            bookingRules: Array.isArray(data.booking_rules) ? data.booking_rules : localCfg.bookingRules,
+            parcelRules: Array.isArray(data.parcel_rules) ? data.parcel_rules : localCfg.parcelRules,
+            routePoints: data.route_points || localCfg.routePoints
+          };
+        }
+      } catch (e) {
+        // Fall through cleanly to local state config if RPC is unreachable
+      }
+    }
+    return buildAppConfigResponse(localCfg, clientVersion, platform);
+  }
+
   window.DailyCabStore = {
     APP_META,
     MAHARASHTRA_CITIES,
     REJECTION_REASONS,
+    compareVersions,
+    fetchAppConfig,
     getOffsetDate,
     loadState,
     saveState,

@@ -124,8 +124,22 @@ CREATE TABLE IF NOT EXISTS public.backend_config (
   alternative_travel_baseline_per_trip INTEGER NOT NULL DEFAULT 1150,
   popular_cities JSONB NOT NULL DEFAULT '[]'::jsonb,
   route_points JSONB NOT NULL DEFAULT '{}'::jsonb,
+  rejection_reasons JSONB NOT NULL DEFAULT '["Passenger Not Reachable","Duplicate Booking","Travel Plan Cancelled","Seats / Cab Unavailable","Pickup Point Out of Route","Other"]'::jsonb,
+  latest_version_name TEXT NOT NULL DEFAULT '2.0.0',
+  min_supported_version_name TEXT NOT NULL DEFAULT '2.0.0',
+  update_policy TEXT NOT NULL DEFAULT 'auto',
+  update_message TEXT NOT NULL DEFAULT 'A new version of DailyCab is available with faster booking and live updates.',
+  update_url TEXT NOT NULL DEFAULT 'https://dailycab.co.in/app.html',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.backend_config
+  ADD COLUMN IF NOT EXISTS rejection_reasons JSONB NOT NULL DEFAULT '["Passenger Not Reachable","Duplicate Booking","Travel Plan Cancelled","Seats / Cab Unavailable","Pickup Point Out of Route","Other"]'::jsonb,
+  ADD COLUMN IF NOT EXISTS latest_version_name TEXT NOT NULL DEFAULT '2.0.0',
+  ADD COLUMN IF NOT EXISTS min_supported_version_name TEXT NOT NULL DEFAULT '2.0.0',
+  ADD COLUMN IF NOT EXISTS update_policy TEXT NOT NULL DEFAULT 'auto',
+  ADD COLUMN IF NOT EXISTS update_message TEXT NOT NULL DEFAULT 'A new version of DailyCab is available with faster booking and live updates.',
+  ADD COLUMN IF NOT EXISTS update_url TEXT NOT NULL DEFAULT 'https://dailycab.co.in/app.html';
 
 CREATE TABLE IF NOT EXISTS public.route_points (
   id TEXT PRIMARY KEY,
@@ -855,6 +869,102 @@ $$;
 REVOKE ALL ON FUNCTION public.dailycab_change_my_pin(TEXT, TEXT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.dailycab_change_my_pin(TEXT, TEXT, TEXT) TO anon, authenticated, service_role;
 
+CREATE OR REPLACE FUNCTION public._dc_compare_versions(p_v1 TEXT, p_v2 TEXT)
+RETURNS INTEGER
+LANGUAGE plpgsql
+IMMUTABLE
+AS $$
+DECLARE
+  v_parts1 TEXT[];
+  v_parts2 TEXT[];
+  v_len INTEGER;
+  i INTEGER;
+  n1 INTEGER;
+  n2 INTEGER;
+  c1 TEXT;
+  c2 TEXT;
+BEGIN
+  c1 := regexp_replace(COALESCE(TRIM(p_v1), '0'), '^v', '', 'i');
+  c2 := regexp_replace(COALESCE(TRIM(p_v2), '0'), '^v', '', 'i');
+  v_parts1 := string_to_array(c1, '.');
+  v_parts2 := string_to_array(c2, '.');
+  v_len := GREATEST(COALESCE(array_length(v_parts1, 1), 0), COALESCE(array_length(v_parts2, 1), 0), 3);
+
+  FOR i IN 1..v_len LOOP
+    n1 := COALESCE(NULLIF(regexp_replace(COALESCE(v_parts1[i], '0'), '[^0-9].*$', ''), ''), '0')::INTEGER;
+    n2 := COALESCE(NULLIF(regexp_replace(COALESCE(v_parts2[i], '0'), '[^0-9].*$', ''), ''), '0')::INTEGER;
+    IF n1 < n2 THEN
+      RETURN -1;
+    ELSIF n1 > n2 THEN
+      RETURN 1;
+    END IF;
+  END LOOP;
+  RETURN 0;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.dailycab_get_app_config(
+  p_client_version TEXT DEFAULT NULL,
+  p_platform TEXT DEFAULT 'web'
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_cfg public.backend_config%ROWTYPE;
+  v_client TEXT := NULLIF(TRIM(COALESCE(p_client_version, '')), '');
+  v_latest TEXT;
+  v_min TEXT;
+  v_policy TEXT;
+  v_update_type TEXT := 'none';
+BEGIN
+  SELECT * INTO v_cfg FROM public.backend_config WHERE id = 1 LIMIT 1;
+
+  v_latest := COALESCE(NULLIF(TRIM(v_cfg.latest_version_name), ''), '2.0.0');
+  v_min := COALESCE(NULLIF(TRIM(v_cfg.min_supported_version_name), ''), v_latest);
+  v_policy := COALESCE(NULLIF(TRIM(v_cfg.update_policy), ''), 'auto');
+
+  IF v_client IS NOT NULL AND v_policy <> 'none' THEN
+    IF public._dc_compare_versions(v_client, v_min) < 0 THEN
+      v_update_type := 'force';
+    ELSIF public._dc_compare_versions(v_client, v_latest) < 0 THEN
+      IF v_policy = 'force' THEN
+        v_update_type := 'force';
+      ELSE
+        v_update_type := 'soft';
+      END IF;
+    END IF;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'client_version_name', v_client,
+    'platform', COALESCE(NULLIF(TRIM(p_platform), ''), 'web'),
+    'latest_version_name', v_latest,
+    'min_supported_version_name', v_min,
+    'update_policy', v_policy,
+    'update_type', v_update_type,
+    'soft_update', (v_update_type = 'soft'),
+    'force_update', (v_update_type = 'force'),
+    'update_message', COALESCE(NULLIF(TRIM(v_cfg.update_message), ''), 'A new version of DailyCab is available.'),
+    'update_url', COALESCE(NULLIF(TRIM(v_cfg.update_url), ''), 'https://dailycab.co.in/app.html'),
+    'booking_rules', COALESCE(v_cfg.booking_rules, '[]'::jsonb),
+    'parcel_rules', COALESCE(v_cfg.parcel_rules, '[]'::jsonb),
+    'parcel_weights', COALESCE(v_cfg.parcel_weights, '[]'::jsonb),
+    'parcel_types', COALESCE(v_cfg.parcel_types, '[]'::jsonb),
+    'parcel_categories', COALESCE(v_cfg.parcel_categories, '[]'::jsonb),
+    'rejection_reasons', COALESCE(v_cfg.rejection_reasons, '["Passenger Not Reachable","Duplicate Booking","Travel Plan Cancelled","Seats / Cab Unavailable","Pickup Point Out of Route","Other"]'::jsonb),
+    'popular_cities', COALESCE(v_cfg.popular_cities, '[]'::jsonb),
+    'route_points', COALESCE(v_cfg.route_points, '{}'::jsonb)
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.dailycab_get_app_config(TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.dailycab_get_app_config(TEXT, TEXT) TO anon, authenticated, service_role;
+
 -- Enable Realtime publication for live UI updates across devices
 DO $$
 BEGIN
@@ -1171,8 +1281,12 @@ BEGIN
         v_title := 'Partner Cab Assigned';
         v_body := format('A verified DailyCab partner cab has been assigned for your %s seat(s).', NEW.seats);
       ELSIF NEW.status = 'rejected' THEN
-        v_title := 'Seat Booking Update';
-        v_body := format('Your seat request (%s to %s) was not confirmed.', NEW.pickup_point, NEW.drop_point);
+        v_title := 'Seat Booking Rejected';
+        v_body := CASE
+          WHEN NULLIF(TRIM(NEW.admin_note), '') IS NOT NULL
+            THEN format('Your seat request (%s to %s): %s', NEW.pickup_point, NEW.drop_point, TRIM(NEW.admin_note))
+          ELSE format('Your seat request (%s to %s) was not confirmed.', NEW.pickup_point, NEW.drop_point)
+        END;
       ELSIF NEW.status = 'completed' THEN
         v_title := 'Trip Completed';
         v_body := 'Thank you for travelling with DailyCab!';
@@ -1252,8 +1366,12 @@ BEGIN
     IF NEW.status IS DISTINCT FROM OLD.status THEN
       PERFORM public._dc_enqueue_notification(
         NEW.passenger_id,
-        'Parcel Status Updated',
-        format('Your %s parcel (%s to %s) is now: %s.', NEW.parcel_type, NEW.source, NEW.destination, replace(NEW.status, '_', ' ')),
+        CASE WHEN NEW.status = 'rejected' THEN 'Parcel Booking Rejected' ELSE 'Parcel Status Updated' END,
+        CASE
+          WHEN NEW.status = 'rejected' AND NULLIF(TRIM(NEW.admin_note), '') IS NOT NULL
+            THEN format('Your %s parcel (%s to %s): %s', NEW.parcel_type, NEW.source, NEW.destination, TRIM(NEW.admin_note))
+          ELSE format('Your %s parcel (%s to %s) is now: %s.', NEW.parcel_type, NEW.source, NEW.destination, replace(NEW.status, '_', ' '))
+        END,
         'parcel_updated',
         NEW.id,
         jsonb_build_object('parcelId', NEW.id, 'rideId', NEW.ride_id, 'status', NEW.status)

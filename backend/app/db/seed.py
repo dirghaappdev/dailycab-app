@@ -57,6 +57,19 @@ def seed_database(db: Session) -> None:
                     "Pune (Shivajinagar)": ["Shivajinagar Bus Stand", "Sancheti Chowk", "Swargate Stand", "Sangamwadi Parking"],
                     "Pune Airport (Lohegaon)": ["Pune Airport Arrival Gate 1", "Viman Nagar Phoenix Mall", "Kharadi Bypass", "Yerwada Chowk"],
                 },
+                rejection_reasons=[
+                    "Passenger Not Reachable",
+                    "Duplicate Booking",
+                    "Travel Plan Cancelled",
+                    "Seats / Cab Unavailable",
+                    "Pickup Point Out of Route",
+                    "Other",
+                ],
+                latest_version_name=settings.APP_VERSION,
+                min_supported_version_name=settings.APP_VERSION,
+                update_policy="auto",
+                update_message="A new version of DailyCab is available with faster booking and live updates.",
+                update_url="https://dailycab.co.in/app.html",
                 app_version=settings.APP_VERSION,
             )
         )

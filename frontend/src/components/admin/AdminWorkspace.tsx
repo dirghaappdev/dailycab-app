@@ -5,6 +5,7 @@ import { api, formatCurrency } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import PinOtpInput from '@/components/PinOtpInput';
 import CitySelect from '@/components/CitySelect';
+import { REJECTION_REASONS, formatRejectionNote } from '@/lib/rejectionReasons';
 import type { AdminAnalytics, BackendConfig, ParcelBooking, Ride, SeatBooking, User } from '@/types';
 
 interface Props {
@@ -71,9 +72,21 @@ export default function AdminWorkspace({ activeTab }: Props) {
   const [selectedVendorId, setSelectedVendorId] = useState('');
   const [feePerSeat, setFeePerSeat] = useState(120);
 
-  // Rules editor
+  // Rejection Reason modal
+  const [rejectTarget, setRejectTarget] = useState<{ kind: 'seat' | 'parcel'; id: string; summary: string } | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejectNote, setRejectNote] = useState('');
+  const [rejectError, setRejectError] = useState('');
+
+  // Rules & App Version Config editor
   const [bookingRulesText, setBookingRulesText] = useState('');
   const [parcelRulesText, setParcelRulesText] = useState('');
+  const [rejectionReasonsText, setRejectionReasonsText] = useState('');
+  const [latestVersionName, setLatestVersionName] = useState('2.0.0');
+  const [minSupportedVersionName, setMinSupportedVersionName] = useState('2.0.0');
+  const [updatePolicy, setUpdatePolicy] = useState<'auto' | 'soft' | 'force' | 'none'>('auto');
+  const [updateMessage, setUpdateMessage] = useState('A new version of DailyCab is available with faster booking and live updates.');
+  const [updateUrl, setUpdateUrl] = useState('https://dailycab.co.in/app.html');
 
   const loadAll = useCallback(async () => {
     if (!token) return;
@@ -95,6 +108,12 @@ export default function AdminWorkspace({ activeTab }: Props) {
     setConfig(cfg);
     setBookingRulesText(cfg.booking_rules.join('\n'));
     setParcelRulesText(cfg.parcel_rules.join('\n'));
+    setRejectionReasonsText((cfg.rejection_reasons && cfg.rejection_reasons.length ? cfg.rejection_reasons : [...REJECTION_REASONS]).join('\n'));
+    setLatestVersionName(cfg.latest_version_name || cfg.app_version || '2.0.0');
+    setMinSupportedVersionName(cfg.min_supported_version_name || cfg.latest_version_name || cfg.app_version || '2.0.0');
+    setUpdatePolicy(cfg.update_policy || 'auto');
+    setUpdateMessage(cfg.update_message || 'A new version of DailyCab is available with faster booking and live updates.');
+    setUpdateUrl(cfg.update_url || 'https://dailycab.co.in/app.html');
     if (vends.length > 0 && !selectedVendorId) {
       setSelectedVendorId(vends[0].id);
     }
@@ -169,12 +188,51 @@ export default function AdminWorkspace({ activeTab }: Props) {
 
   const handleSaveRules = async () => {
     if (!token || !config) return;
-    await api.updateRules(token, {
+    const reasons = rejectionReasonsText.split('\n').map((s) => s.trim()).filter(Boolean);
+    const payload: Record<string, unknown> = {
       booking_rules: bookingRulesText.split('\n').map((s) => s.trim()).filter(Boolean),
       parcel_rules: parcelRulesText.split('\n').map((s) => s.trim()).filter(Boolean),
       parcel_weights: config.parcel_weights,
-    });
+      rejection_reasons: reasons.length ? reasons : [...REJECTION_REASONS],
+    };
+    if (isSuperAdmin) {
+      payload.latest_version_name = latestVersionName.trim();
+      payload.min_supported_version_name = minSupportedVersionName.trim();
+      payload.update_policy = updatePolicy;
+      payload.update_message = updateMessage.trim();
+      payload.update_url = updateUrl.trim();
+    }
+    await api.updateRules(token, payload);
     setToast('Backend rules updated!');
+    await loadAll();
+  };
+
+  const openRejectModal = (kind: 'seat' | 'parcel', id: string, summary: string) => {
+    setRejectTarget({ kind, id, summary });
+    setRejectReason('');
+    setRejectNote('');
+    setRejectError('');
+  };
+
+  const handleConfirmReject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token || !rejectTarget) return;
+    if (!rejectReason.trim()) {
+      setRejectError('Please select a reason for rejection.');
+      return;
+    }
+    if (rejectReason.trim() === 'Other' && !rejectNote.trim()) {
+      setRejectError('Please enter a custom reason when "Other" is selected.');
+      return;
+    }
+    const note = formatRejectionNote(rejectReason, rejectNote);
+    if (rejectTarget.kind === 'seat') {
+      await api.adminDecideSeat(token, rejectTarget.id, 'rejected', note);
+    } else {
+      await api.updateParcelStatus(token, rejectTarget.id, 'rejected', undefined, note);
+    }
+    setRejectTarget(null);
+    setToast(`${rejectTarget.kind === 'seat' ? 'Booking' : 'Parcel'} ${rejectTarget.id} rejected.`);
     await loadAll();
   };
 
@@ -412,9 +470,16 @@ export default function AdminWorkspace({ activeTab }: Props) {
                     className="px-3 py-1.5 rounded-lg bg-brand-blue text-white font-bold">Approve</button>
                   <button type="button" onClick={() => setShareBooking(b)}
                     className="px-3 py-1.5 rounded-lg btn-cab-green font-black">Share to Vendor</button>
-                  <button type="button" onClick={() => token && api.adminDecideSeat(token, b.id, 'rejected').then(loadAll)}
-                    className="px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-bold">Reject</button>
+                  {b.status !== 'rejected' && (
+                    <button type="button" onClick={() => openRejectModal('seat', b.id, `${b.passenger_name} • ${b.seats} Seat(s)`)}
+                      className="px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-bold">Reject</button>
+                  )}
                 </div>
+                {b.status === 'rejected' && b.admin_note && (
+                  <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-medium">
+                    {b.admin_note}
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -428,11 +493,16 @@ export default function AdminWorkspace({ activeTab }: Props) {
                   <span className="px-2.5 py-1 rounded-full bg-brand-greenLight text-lime-900 text-[10px] font-bold uppercase">{p.status}</span>
                 </div>
                 <div className="text-xs text-lime-900 font-semibold">{p.source} → {p.destination} • {p.weight_label}</div>
+                {p.status === 'rejected' && p.admin_note && (
+                  <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-medium">
+                    {p.admin_note}
+                  </div>
+                )}
                 <div className="flex gap-2 text-xs pt-1">
                   {p.status === 'pending' && (
                     <>
                       <button type="button" onClick={() => token && api.updateParcelStatus(token, p.id, 'approved').then(loadAll)} className="px-3 py-1 rounded-lg bg-brand-blue text-white font-bold">Approve</button>
-                      <button type="button" onClick={() => token && api.updateParcelStatus(token, p.id, 'rejected').then(loadAll)} className="px-3 py-1 rounded-lg bg-rose-50 text-rose-700 font-bold">Reject</button>
+                      <button type="button" onClick={() => openRejectModal('parcel', p.id, `${p.parcel_type} (${p.source} → ${p.destination})`)} className="px-3 py-1 rounded-lg bg-rose-50 text-rose-700 font-bold">Reject</button>
                     </>
                   )}
                   {p.status === 'approved' && (
@@ -463,6 +533,47 @@ export default function AdminWorkspace({ activeTab }: Props) {
                 className="w-full p-3 rounded-xl bg-slate-50 border border-lime-300 text-xs text-slate-900" />
             </div>
           </div>
+          <div className="glass-panel-dark rounded-2xl p-4 space-y-2">
+            <div className="text-xs font-bold text-rose-800">Booking Rejection Reasons (1 per line)</div>
+            <textarea rows={5} value={rejectionReasonsText} onChange={(e) => setRejectionReasonsText(e.target.value)}
+              className="w-full p-3 rounded-xl bg-slate-50 border border-rose-200 text-xs text-slate-900" />
+          </div>
+          {isSuperAdmin && (
+            <div className="glass-panel-dark rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-bold text-brand-blueDeep">App Version &amp; Update Policy (Super Admin Only)</div>
+                <span className="text-[11px] font-mono text-brand-blue">Config API: /api/v1/config/app-config</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Latest Version Name</label>
+                  <input type="text" value={latestVersionName} onChange={(e) => setLatestVersionName(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-blue-200 text-xs font-mono text-slate-900" />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Min Supported Version Name</label>
+                  <input type="text" value={minSupportedVersionName} onChange={(e) => setMinSupportedVersionName(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-blue-200 text-xs font-mono text-slate-900" />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Update Enforcement</label>
+                  <select value={updatePolicy} onChange={(e) => setUpdatePolicy(e.target.value as 'auto' | 'soft' | 'force' | 'none')}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-blue-200 text-xs text-slate-900">
+                    <option value="auto">Auto (Min = Force, Latest = Soft)</option>
+                    <option value="soft">Soft Update (&lt; Latest)</option>
+                    <option value="force">Force Update (&lt; Latest)</option>
+                    <option value="none">Disabled</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input type="text" value={updateMessage} onChange={(e) => setUpdateMessage(e.target.value)} placeholder="Update Message"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-blue-200 text-xs text-slate-900" />
+                <input type="url" value={updateUrl} onChange={(e) => setUpdateUrl(e.target.value)} placeholder="Store / Update URL"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-blue-200 text-xs text-slate-900" />
+              </div>
+            </div>
+          )}
           <button type="button" onClick={handleSaveRules} className="px-6 py-3 rounded-xl btn-bio-electric text-xs font-bold uppercase">
             Save &amp; Publish Backend Rules
           </button>
@@ -671,6 +782,49 @@ export default function AdminWorkspace({ activeTab }: Props) {
             <button type="submit" className="w-full py-3 rounded-xl btn-bio-electric text-xs font-bold uppercase">
               Save PIN &amp; Unlock Account
             </button>
+          </form>
+        </div>
+      )}
+
+      {rejectTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-sky-900/35 p-4">
+          <form onSubmit={handleConfirmReject} className="futuristic-card rounded-3xl p-6 max-w-md w-full space-y-4">
+            <div className="flex justify-between items-start gap-2">
+              <div>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-rose-700">Admin Decision Required</span>
+                <h3 className="text-lg font-bold text-brand-blueDeep">Reject {rejectTarget.kind === 'parcel' ? 'Parcel' : 'Booking'} {rejectTarget.id}</h3>
+                <p className="text-xs text-slate-600">{rejectTarget.summary}</p>
+              </div>
+              <button type="button" onClick={() => setRejectTarget(null)}>✕</button>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Reason for Rejection *</label>
+              <select required value={rejectReason} onChange={(e) => { setRejectReason(e.target.value); setRejectError(''); }}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+                <option value="">Select rejection reason...</option>
+                {(config?.rejection_reasons && config.rejection_reasons.length ? config.rejection_reasons : [...REJECTION_REASONS]).map((r) => (
+                  <option key={r} value={r}>{r}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {rejectReason === 'Other' ? 'Custom Reason *' : 'Additional Note (Optional)'}
+              </label>
+              <textarea rows={2} value={rejectNote} required={rejectReason === 'Other'}
+                onChange={(e) => { setRejectNote(e.target.value); setRejectError(''); }}
+                placeholder={rejectReason === 'Other' ? 'Enter custom reason...' : 'Optional details shown to passenger...'}
+                className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+            </div>
+            {rejectError && <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">{rejectError}</div>}
+            <div className="flex flex-col-reverse sm:flex-row gap-2">
+              <button type="button" onClick={() => setRejectTarget(null)}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-blue-50 text-brand-blue text-xs font-bold">Cancel</button>
+              <button type="submit"
+                className="w-full sm:flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold uppercase">
+                Confirm Rejection
+              </button>
+            </div>
           </form>
         </div>
       )}

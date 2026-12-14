@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 # ---------- Auth & Users ----------
@@ -182,6 +182,12 @@ class AdminSeatDecisionRequest(BaseModel):
     status: str = Field(pattern="^(approved|rejected|completed)$")
     admin_note: Optional[str] = None
 
+    @model_validator(mode="after")
+    def require_reason_on_reject(self):
+        if self.status == "rejected" and not (self.admin_note or "").strip():
+            raise ValueError("Rejection reason (admin_note) is required when rejecting a booking.")
+        return self
+
 
 class ShareToVendorRequest(BaseModel):
     vendor_id: str
@@ -207,6 +213,12 @@ class ParcelStatusUpdateRequest(BaseModel):
     status: str = Field(pattern="^(approved|in_transit|delivered|rejected)$")
     final_amount: Optional[int] = None
     admin_note: Optional[str] = None
+
+    @model_validator(mode="after")
+    def require_reason_on_reject(self):
+        if self.status == "rejected" and not (self.admin_note or "").strip():
+            raise ValueError("Rejection reason (admin_note) is required when rejecting a parcel.")
+        return self
 
 
 class ParcelBookingOut(BaseModel):
@@ -240,6 +252,12 @@ class BackendConfigOut(BaseModel):
     parcel_categories: List[Dict[str, Any]]
     alternative_travel_baseline_per_trip: int
     route_points: Dict[str, List[str]] = Field(default_factory=dict)
+    rejection_reasons: List[str] = Field(default_factory=list)
+    latest_version_name: str = "2.0.0"
+    min_supported_version_name: str = "2.0.0"
+    update_policy: str = "auto"
+    update_message: str = "A new version of DailyCab is available with faster booking and live updates."
+    update_url: str = "https://dailycab.co.in/app.html"
     app_version: str
 
 
@@ -249,6 +267,30 @@ class BackendConfigUpdateRequest(BaseModel):
     parcel_weights: List[Dict[str, Any]]
     alternative_travel_baseline_per_trip: Optional[int] = None
     route_points: Optional[Dict[str, List[str]]] = None
+    rejection_reasons: Optional[List[str]] = None
+    latest_version_name: Optional[str] = Field(default=None, pattern=r"^\d+(?:\.\d+){1,2}$")
+    min_supported_version_name: Optional[str] = Field(default=None, pattern=r"^\d+(?:\.\d+){1,2}$")
+    update_policy: Optional[str] = Field(default=None, pattern="^(auto|soft|force|none)$")
+    update_message: Optional[str] = None
+    update_url: Optional[str] = None
+
+
+class AppSplashConfigOut(BaseModel):
+    ok: bool = True
+    client_version_name: Optional[str] = None
+    platform: str = "web"
+    latest_version_name: str
+    min_supported_version_name: str
+    update_policy: str
+    update_type: str  # none | soft | force
+    soft_update: bool
+    force_update: bool
+    update_message: str
+    update_url: str
+    rejection_reasons: List[str] = Field(default_factory=list)
+    booking_rules: List[str] = Field(default_factory=list)
+    parcel_rules: List[str] = Field(default_factory=list)
+    route_points: Dict[str, List[str]] = Field(default_factory=dict)
 
 
 # ---------- Analytics ----------
