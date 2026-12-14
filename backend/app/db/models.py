@@ -50,6 +50,8 @@ class Ride(Base):
     source = Column(String(150), nullable=False, index=True)
     destination = Column(String(150), nullable=False, index=True)
     vehicle_name = Column(String(120), nullable=False)
+    pickup_point = Column(String(160), nullable=False, default="")
+    drop_point = Column(String(160), nullable=False, default="")
     capacity = Column(Integer, nullable=False)
     price_per_seat = Column(Integer, nullable=False)
     parcel_enabled = Column(Boolean, nullable=False, default=True)
@@ -137,6 +139,7 @@ class BackendConfig(Base):
     parcel_types = Column(JSON, nullable=False)
     parcel_categories = Column(JSON, nullable=False)
     alternative_travel_baseline_per_trip = Column(Integer, nullable=False, default=1150)
+    route_points = Column(JSON, nullable=False, default=dict)
     app_version = Column(String(32), nullable=False, default="2.0.0")
     updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
 

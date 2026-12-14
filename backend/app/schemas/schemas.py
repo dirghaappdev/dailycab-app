@@ -104,6 +104,8 @@ class RideCreateRequest(BaseModel):
     departure_time: str
     source: str
     destination: str
+    pickup_point: str = ""
+    drop_point: str = ""
     vehicle_name: str
     capacity: int = Field(gt=0, le=50)
     price_per_seat: int = Field(ge=50)
@@ -118,6 +120,8 @@ class RideOut(BaseModel):
     departure_time: str
     source: str
     destination: str
+    pickup_point: str = ""
+    drop_point: str = ""
     vehicle_name: str
     capacity: int
     price_per_seat: int
@@ -233,6 +237,7 @@ class BackendConfigOut(BaseModel):
     parcel_types: List[str]
     parcel_categories: List[Dict[str, Any]]
     alternative_travel_baseline_per_trip: int
+    route_points: Dict[str, List[str]] = Field(default_factory=dict)
     app_version: str
 
 
@@ -241,6 +246,7 @@ class BackendConfigUpdateRequest(BaseModel):
     parcel_rules: List[str]
     parcel_weights: List[Dict[str, Any]]
     alternative_travel_baseline_per_trip: Optional[int] = None
+    route_points: Optional[Dict[str, List[str]]] = None
 
 
 # ---------- Analytics ----------

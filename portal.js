@@ -958,6 +958,11 @@
             <span class="px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-brand-blueDeep font-medium">
               <i class="fa-solid fa-car text-brand-blue mr-1.5"></i>${escapeHtml(ride.vehicleName)}
             </span>
+            ${ride.pickupPoint || ride.dropPoint ? `
+              <span class="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 font-medium">
+                <i class="fa-solid fa-location-dot text-emerald-600 mr-1"></i>${escapeHtml(ride.pickupPoint || ride.source)} → ${escapeHtml(ride.dropPoint || ride.destination)}
+              </span>
+            ` : ''}
             <span class="px-2.5 py-1 rounded-lg ${isCapacityFull ? 'bg-emerald-100 border-emerald-300 text-lime-900' : 'bg-blue-50 border-blue-200 text-brand-blue'} border font-semibold">
               ${isCapacityFull
                 ? `<i class="fa-solid fa-bolt mr-1"></i>High Demand (Partner Cab Backup Available)`
@@ -995,18 +1000,42 @@
     `;
   }
 
+  function getRoutePointsForCity(city, preferredPoint = '') {
+    const map = (state.backendConfig && state.backendConfig.routePoints) || {};
+    const target = String(city || '').trim();
+    let list = [];
+    if (target) {
+      if (Array.isArray(map[target])) {
+        list = [...map[target]];
+      } else {
+        const lower = target.toLowerCase();
+        const key = Object.keys(map).find(k => k.toLowerCase() === lower || k.toLowerCase().includes(lower) || lower.includes(k.toLowerCase()));
+        if (key && Array.isArray(map[key])) list = [...map[key]];
+      }
+      if (list.length === 0) {
+        list = [`${target} Main Bus Stand`, `${target} Highway Bypass`, `${target} City Center`];
+      }
+    }
+    if (preferredPoint && !list.includes(preferredPoint)) {
+      list.unshift(preferredPoint);
+    }
+    return list;
+  }
+
   // --- Seat Booking Modal ---
   window.openSeatBookingModal = function (rideId) {
     const ride = state.rides.find(r => r.id === rideId);
     if (!ride) return;
     const user = getCurrentUser();
+    const defaultPickup = ride.pickupPoint || getRoutePointsForCity(ride.source)[0] || ride.source;
+    const defaultDrop = ride.dropPoint || getRoutePointsForCity(ride.destination)[0] || ride.destination;
     activeModalContext = {
       type: 'seat',
       step: 1,
       rideId,
       seats: 1,
-      pickupPoint: ride.source,
-      dropPoint: ride.destination,
+      pickupPoint: defaultPickup,
+      dropPoint: defaultDrop,
       preferredTime: ride.departureTime,
       passengerPhone: user.phone,
       paymentMethod: 'UPI (Google Pay / PhonePe)'
@@ -1054,14 +1083,20 @@
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Pickup Point</label>
-              <input id="bk-pickup" type="text" value="${escapeHtml(ctx.pickupPoint)}" required
-                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Pickup Point (${escapeHtml(ride.source)})</label>
+              <select id="bk-pickup" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+                ${getRoutePointsForCity(ride.source, ctx.pickupPoint).map(pt => `
+                  <option value="${escapeHtml(pt)}" ${ctx.pickupPoint === pt ? 'selected' : ''}>${escapeHtml(pt)}</option>
+                `).join('')}
+              </select>
             </div>
             <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Drop Point</label>
-              <input id="bk-drop" type="text" value="${escapeHtml(ctx.dropPoint)}" required
-                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Drop Point (${escapeHtml(ride.destination)})</label>
+              <select id="bk-drop" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+                ${getRoutePointsForCity(ride.destination, ctx.dropPoint).map(pt => `
+                  <option value="${escapeHtml(pt)}" ${ctx.dropPoint === pt ? 'selected' : ''}>${escapeHtml(pt)}</option>
+                `).join('')}
+              </select>
             </div>
           </div>
 
@@ -1753,8 +1788,31 @@
   }
 
   // --- Admin Post & Manage Rides View ---
+  window.refreshAdminRidePoints = function (which = 'both') {
+    if (which === 'both' || which === 'pickup') {
+      const src = document.getElementById('adm-ride-src')?.value || '';
+      const pickupSel = document.getElementById('adm-ride-pickup');
+      if (pickupSel) {
+        const pts = getRoutePointsForCity(src);
+        pickupSel.innerHTML = pts.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+      }
+    }
+    if (which === 'both' || which === 'drop') {
+      const dst = document.getElementById('adm-ride-dst')?.value || '';
+      const dropSel = document.getElementById('adm-ride-drop');
+      if (dropSel) {
+        const pts = getRoutePointsForCity(dst);
+        dropSel.innerHTML = pts.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+      }
+    }
+  };
+
   function renderAdminRidesView() {
     const sortedRides = [...state.rides].sort((a, b) => (b.date + b.departureTime).localeCompare(a.date + a.departureTime));
+    const defaultSrc = 'Shrirampur';
+    const defaultDst = 'Pune (Shivajinagar)';
+    const srcPoints = getRoutePointsForCity(defaultSrc);
+    const dstPoints = getRoutePointsForCity(defaultDst);
 
     return `
       <div class="space-y-6">
@@ -1763,7 +1821,7 @@
         <!-- Post Ride Form -->
         <div class="futuristic-card rounded-3xl p-5 sm:p-6">
           <h1 class="font-display font-black text-2xl text-brand-blueDeep mb-1">Post a New Ride</h1>
-          <p class="text-xs text-slate-600 mb-5">Set date, departure time, source &amp; destination, vehicle capacity, name, and seat pricing.</p>
+          <p class="text-xs text-slate-600 mb-5">Set date, time, source &amp; destination, predefined pickup/drop points, capacity, and seat pricing.</p>
 
           <form onsubmit="handleAdminCreateRide(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
             <div>
@@ -1789,14 +1847,16 @@
             </div>
 
             <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Source (Starting Point)</label>
-              <input id="adm-ride-src" list="dailycab-cities" type="text" required placeholder="e.g. Shrirampur"
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Source (Starting City)</label>
+              <input id="adm-ride-src" list="dailycab-cities" type="text" required value="${escapeHtml(defaultSrc)}" placeholder="e.g. Shrirampur"
+                oninput="refreshAdminRidePoints('pickup')" onchange="refreshAdminRidePoints('pickup')"
                 class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
             </div>
             <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Destination (Ending Point)</label>
-              <input id="adm-ride-dst" list="dailycab-cities" type="text" required placeholder="e.g. Pune (Shivajinagar)"
-                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Source Pickup Point (From DB)</label>
+              <select id="adm-ride-pickup" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+                ${srcPoints.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('')}
+              </select>
             </div>
             <div class="grid grid-cols-2 gap-2.5">
               <div>
@@ -1811,13 +1871,26 @@
               </div>
             </div>
 
-            <div class="sm:col-span-2">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Destination (Ending City)</label>
+              <input id="adm-ride-dst" list="dailycab-cities" type="text" required value="${escapeHtml(defaultDst)}" placeholder="e.g. Pune (Shivajinagar)"
+                oninput="refreshAdminRidePoints('drop')" onchange="refreshAdminRidePoints('drop')"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Destination Drop Point (From DB)</label>
+              <select id="adm-ride-drop" required class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+                ${dstPoints.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Route Notes (Optional)</label>
               <input id="adm-ride-notes" type="text" placeholder="e.g. Via Sangamner & Alephata Highway"
                 class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
             </div>
-            <div class="flex items-end justify-between gap-3">
-              <label class="flex items-center gap-2 text-xs font-semibold text-slate-700 pb-2.5 cursor-pointer">
+
+            <div class="sm:col-span-2 lg:col-span-3 flex items-center justify-between gap-3 pt-1">
+              <label class="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
                 <input id="adm-ride-parcel" type="checkbox" checked class="accent-blue-600 w-4 h-4">
                 Accept Parcels
               </label>
@@ -1843,6 +1916,11 @@
                         ${escapeHtml(Store.formatDateLabel(ride.date))} • ${escapeHtml(Store.formatTime12h(ride.departureTime))}
                       </div>
                       <div class="font-display font-bold text-base text-brand-blueDeep">${escapeHtml(ride.source)} → ${escapeHtml(ride.destination)}</div>
+                      ${ride.pickupPoint || ride.dropPoint ? `
+                        <div class="text-[11px] font-semibold text-emerald-800 mt-0.5">
+                          <i class="fa-solid fa-location-dot mr-1"></i>${escapeHtml(ride.pickupPoint || ride.source)} → ${escapeHtml(ride.dropPoint || ride.destination)}
+                        </div>
+                      ` : ''}
                       <div class="text-xs text-slate-600">${escapeHtml(ride.vehicleName)} • ${ride.capacity} Seats • ${Store.formatCurrency(ride.pricePerSeat)}/seat</div>
                     </div>
                     <button type="button" onclick="handleAdminDeleteRide('${ride.id}')" title="Delete Ride"
@@ -1881,6 +1959,8 @@
       departureTime: document.getElementById('adm-ride-time').value,
       source: document.getElementById('adm-ride-src').value.trim(),
       destination: document.getElementById('adm-ride-dst').value.trim(),
+      pickupPoint: document.getElementById('adm-ride-pickup')?.value || '',
+      dropPoint: document.getElementById('adm-ride-drop')?.value || '',
       vehicleName: document.getElementById('adm-ride-vehicle').value.trim(),
       capacity: Math.max(1, Number(document.getElementById('adm-ride-cap').value || 4)),
       pricePerSeat: Math.max(50, Number(document.getElementById('adm-ride-price').value || 550)),
@@ -2209,6 +2289,17 @@
             `).join('')}
           </div>
 
+          <div class="pt-3 border-t border-blue-100 space-y-2">
+            <h2 class="font-display font-bold text-base text-brand-blueDeep">Predefined Pickup &amp; Drop Points Per City (DB)</h2>
+            <p class="text-[11px] text-slate-600">Format: <code>City Name: Point 1, Point 2, Point 3</code> (1 city per line). Shown as dropdown options when posting or booking rides.</p>
+            <textarea id="cfg-route-points" rows="6"
+              class="w-full p-3.5 rounded-xl bg-slate-50 border border-blue-200 text-xs font-mono text-slate-900 leading-relaxed">${escapeHtml(
+                Object.entries(state.backendConfig.routePoints || {})
+                  .map(([city, pts]) => `${city}: ${(pts || []).join(', ')}`)
+                  .join('\n')
+              )}</textarea>
+          </div>
+
           <button type="button" onclick="saveBackendRules()" class="px-6 py-3 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider">
             <i class="fa-solid fa-cloud-arrow-up mr-1.5 text-brand-greenLight"></i> Save &amp; Publish Rules to App
           </button>
@@ -2229,6 +2320,26 @@
       w.minPrice = minVal;
       w.maxPrice = Math.max(minVal, maxVal);
     });
+
+    const routeLines = (document.getElementById('cfg-route-points')?.value || '').split('\n').map(s => s.trim()).filter(Boolean);
+    if (routeLines.length > 0) {
+      const nextPoints = {};
+      const nextCities = [];
+      routeLines.forEach(line => {
+        const colonIdx = line.indexOf(':');
+        if (colonIdx <= 0) return;
+        const city = line.slice(0, colonIdx).trim();
+        const pts = line.slice(colonIdx + 1).split(',').map(p => p.trim()).filter(Boolean);
+        if (city && pts.length > 0) {
+          nextPoints[city] = pts;
+          nextCities.push(city);
+        }
+      });
+      if (Object.keys(nextPoints).length > 0) {
+        state.backendConfig.routePoints = nextPoints;
+        state.backendConfig.popularCities = nextCities;
+      }
+    }
 
     showToast('Live backend rules & parcel rates updated!', 'success');
     saveAndRender();

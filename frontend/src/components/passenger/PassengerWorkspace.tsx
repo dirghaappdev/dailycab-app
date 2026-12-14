@@ -71,13 +71,32 @@ export default function PassengerWorkspace({ activeTab, onTabChange }: Props) {
     loadData();
   }, [loadData]);
 
+  const getPointsForCity = (city: string, preferred?: string) => {
+    const map = config?.route_points || {};
+    const t = city.trim();
+    let list: string[] = [];
+    if (t) {
+      if (Array.isArray(map[t])) list = [...map[t]];
+      else {
+        const lower = t.toLowerCase();
+        const key = Object.keys(map).find(
+          (k) => k.toLowerCase() === lower || k.toLowerCase().includes(lower) || lower.includes(k.toLowerCase())
+        );
+        if (key && Array.isArray(map[key])) list = [...map[key]];
+      }
+      if (list.length === 0) list = [`${t} Main Bus Stand`, `${t} Highway Bypass`, `${t} City Center`];
+    }
+    if (preferred && !list.includes(preferred)) list.unshift(preferred);
+    return list;
+  };
+
   const openSeatModal = (ride: Ride) => {
     setSeatRide(ride);
     setSeatStep(1);
     setSeats(1);
     setPreferredTime(ride.departure_time);
-    setPickupPoint(ride.source);
-    setDropPoint(ride.destination);
+    setPickupPoint(ride.pickup_point || getPointsForCity(ride.source)[0] || ride.source);
+    setDropPoint(ride.drop_point || getPointsForCity(ride.destination)[0] || ride.destination);
     setCreatedBookingId('');
   };
 
@@ -333,10 +352,24 @@ export default function PassengerWorkspace({ activeTab, onTabChange }: Props) {
                       className="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
                   </div>
                 </div>
-                <input type="text" value={pickupPoint} onChange={(e) => setPickupPoint(e.target.value)} placeholder="Pickup Point"
-                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
-                <input type="text" value={dropPoint} onChange={(e) => setDropPoint(e.target.value)} placeholder="Drop Point"
-                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+                <div>
+                  <label className="block text-xs text-slate-700 mb-1">Pickup Point ({seatRide.source})</label>
+                  <select value={pickupPoint} onChange={(e) => setPickupPoint(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+                    {getPointsForCity(seatRide.source, pickupPoint).map((pt) => (
+                      <option key={pt} value={pt}>{pt}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-700 mb-1">Drop Point ({seatRide.destination})</label>
+                  <select value={dropPoint} onChange={(e) => setDropPoint(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+                    {getPointsForCity(seatRide.destination, dropPoint).map((pt) => (
+                      <option key={pt} value={pt}>{pt}</option>
+                    ))}
+                  </select>
+                </div>
                 <div className="p-3.5 rounded-2xl bg-blue-50 border border-blue-200 flex justify-between items-center">
                   <span className="text-xs text-brand-blueDeep font-semibold">Total Amount</span>
                   <span className="text-xl font-black text-brand-blue">{formatCurrency(seats * seatRide.price_per_seat)}</span>

@@ -47,6 +47,16 @@ def seed_database(db: Session) -> None:
                     {"id": "Perishable", "label": "Perishable / Food", "multiplier": 1.15},
                 ],
                 alternative_travel_baseline_per_trip=1150,
+                route_points={
+                    "Shrirampur": ["Shrirampur Bus Stand", "Belapur Road Corner", "Gondhavani Phata", "Wardha Nagar Chowk", "Shrirampur Railway Station Gate"],
+                    "Sangamner": ["Sangamner Bus Stand", "Malpani Lawn Highway", "Nashik Phata Bypass", "Chandanapuri Ghat"],
+                    "Rahuri": ["Rahuri Bus Stand", "MPKV University Gate", "Rahuri Factory"],
+                    "Ahilyanagar": ["Ahilyanagar Maliwada Stand", "Tarakpur Bus Stand", "Savedi Premdan Chowk", "MIDC Bypass"],
+                    "Alephata": ["Alephata Chowk", "Pune-Nashik Highway Bypass", "Otur Phata"],
+                    "Pune (Wakad / Hinjawadi)": ["Wakad Flyover Bridge", "Hinjawadi Phase 1 Circle", "Bhumkar Chowk", "Balewadi High Street"],
+                    "Pune (Shivajinagar)": ["Shivajinagar Bus Stand", "Sancheti Chowk", "Swargate Stand", "Sangamwadi Parking"],
+                    "Pune Airport (Lohegaon)": ["Pune Airport Arrival Gate 1", "Viman Nagar Phoenix Mall", "Kharadi Bypass", "Yerwada Chowk"],
+                },
                 app_version=settings.APP_VERSION,
             )
         )

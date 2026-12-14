@@ -49,6 +49,8 @@ CREATE TABLE IF NOT EXISTS public.rides (
   source TEXT NOT NULL,
   destination TEXT NOT NULL,
   vehicle_name TEXT NOT NULL,
+  pickup_point TEXT NOT NULL DEFAULT '',
+  drop_point TEXT NOT NULL DEFAULT '',
   capacity INTEGER NOT NULL CHECK (capacity >= 1),
   price_per_seat INTEGER NOT NULL CHECK (price_per_seat >= 0),
   parcel_enabled BOOLEAN NOT NULL DEFAULT TRUE,
@@ -120,8 +122,22 @@ CREATE TABLE IF NOT EXISTS public.backend_config (
   parcel_categories JSONB NOT NULL DEFAULT '[]'::jsonb,
   alternative_travel_baseline_per_trip INTEGER NOT NULL DEFAULT 1150,
   popular_cities JSONB NOT NULL DEFAULT '[]'::jsonb,
+  route_points JSONB NOT NULL DEFAULT '{}'::jsonb,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS public.route_points (
+  id TEXT PRIMARY KEY,
+  city TEXT NOT NULL,
+  point_name TEXT NOT NULL,
+  point_type TEXT NOT NULL DEFAULT 'both' CHECK (point_type IN ('both', 'pickup', 'drop')),
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (city, point_name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_dc_route_points_city ON public.route_points (city, sort_order);
 
 -- 2. Lock down direct table access on sensitive tables (PIN & OTP hashes never leave DB)
 REVOKE ALL ON TABLE public.users FROM anon, authenticated;
@@ -156,6 +172,11 @@ CREATE POLICY dc_parcel_bookings_all ON public.parcel_bookings FOR ALL TO anon, 
 
 DROP POLICY IF EXISTS dc_config_all ON public.backend_config;
 CREATE POLICY dc_config_all ON public.backend_config FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+
+GRANT SELECT ON TABLE public.route_points TO anon, authenticated;
+ALTER TABLE public.route_points ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS dc_route_points_select ON public.route_points;
+CREATE POLICY dc_route_points_select ON public.route_points FOR SELECT TO anon, authenticated USING (is_active = TRUE);
 
 -- Helper to strip password_hash before returning a user JSON row
 CREATE OR REPLACE FUNCTION public._dc_user_json(u public.users)

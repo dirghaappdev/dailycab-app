@@ -54,6 +54,8 @@ export default function AdminWorkspace({ activeTab }: Props) {
   const [departureTime, setDepartureTime] = useState('07:00');
   const [source, setSource] = useState('Shrirampur');
   const [destination, setDestination] = useState('Pune (Shivajinagar)');
+  const [pickupPoint, setPickupPoint] = useState('Shrirampur Bus Stand');
+  const [dropPoint, setDropPoint] = useState('Shivajinagar Bus Stand');
   const [vehicleName, setVehicleName] = useState('Maruti Ertiga AC');
   const [capacity, setCapacity] = useState(6);
   const [pricePerSeat, setPricePerSeat] = useState(550);
@@ -97,6 +99,32 @@ export default function AdminWorkspace({ activeTab }: Props) {
     loadAll();
   }, [loadAll]);
 
+  const getPointsForCity = useCallback(
+    (city: string) => {
+      const map = config?.route_points || {};
+      const t = city.trim();
+      if (!t) return [];
+      if (Array.isArray(map[t]) && map[t].length > 0) return map[t];
+      const lower = t.toLowerCase();
+      const key = Object.keys(map).find(
+        (k) => k.toLowerCase() === lower || k.toLowerCase().includes(lower) || lower.includes(k.toLowerCase())
+      );
+      if (key && Array.isArray(map[key]) && map[key].length > 0) return map[key];
+      return [`${t} Main Bus Stand`, `${t} Highway Bypass`, `${t} City Center`];
+    },
+    [config]
+  );
+
+  useEffect(() => {
+    const pts = getPointsForCity(source);
+    if (pts.length > 0 && !pts.includes(pickupPoint)) setPickupPoint(pts[0]);
+  }, [source, getPointsForCity, pickupPoint]);
+
+  useEffect(() => {
+    const pts = getPointsForCity(destination);
+    if (pts.length > 0 && !pts.includes(dropPoint)) setDropPoint(pts[0]);
+  }, [destination, getPointsForCity, dropPoint]);
+
   const handleCreateRide = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) return;
@@ -105,6 +133,8 @@ export default function AdminWorkspace({ activeTab }: Props) {
       departure_time: departureTime,
       source,
       destination,
+      pickup_point: pickupPoint,
+      drop_point: dropPoint,
       vehicle_name: vehicleName,
       capacity,
       price_per_seat: pricePerSeat,
@@ -250,8 +280,20 @@ export default function AdminWorkspace({ activeTab }: Props) {
                 className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
               <input type="text" required value={source} onChange={(e) => setSource(e.target.value)} placeholder="Source"
                 className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+              <select required value={pickupPoint} onChange={(e) => setPickupPoint(e.target.value)}
+                className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+                {getPointsForCity(source).map((pt) => (
+                  <option key={pt} value={pt}>{pt}</option>
+                ))}
+              </select>
               <input type="text" required value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="Destination"
                 className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+              <select required value={dropPoint} onChange={(e) => setDropPoint(e.target.value)}
+                className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+                {getPointsForCity(destination).map((pt) => (
+                  <option key={pt} value={pt}>{pt}</option>
+                ))}
+              </select>
               <div className="grid grid-cols-2 gap-2">
                 <input type="number" min={1} required value={capacity} onChange={(e) => setCapacity(Number(e.target.value))} placeholder="Capacity"
                   className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
@@ -277,6 +319,9 @@ export default function AdminWorkspace({ activeTab }: Props) {
                   <div>
                     <div className="text-xs text-brand-blue font-semibold">{r.ride_date} • {r.departure_time}</div>
                     <div className="font-bold text-brand-blueDeep">{r.source} → {r.destination}</div>
+                    {(r.pickup_point || r.drop_point) && (
+                      <div className="text-[11px] font-semibold text-emerald-800">{r.pickup_point || r.source} → {r.drop_point || r.destination}</div>
+                    )}
                     <div className="text-xs text-slate-600">{r.vehicle_name} • {r.capacity} Capacity • {formatCurrency(r.price_per_seat)}/seat</div>
                   </div>
                   <button type="button" onClick={() => token && api.deleteRide(token, r.id).then(loadAll)} className="text-xs text-rose-600 font-semibold">Delete</button>

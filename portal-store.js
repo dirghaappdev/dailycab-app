@@ -96,7 +96,17 @@
           'Pune (Wakad / Hinjawadi)',
           'Pune (Shivajinagar)',
           'Pune Airport (Lohegaon)'
-        ]
+        ],
+        routePoints: {
+          'Shrirampur': ['Shrirampur Bus Stand', 'Belapur Road Corner', 'Gondhavani Phata', 'Wardha Nagar Chowk', 'Shrirampur Railway Station Gate'],
+          'Sangamner': ['Sangamner Bus Stand', 'Malpani Lawn Highway', 'Nashik Phata Bypass', 'Chandanapuri Ghat'],
+          'Rahuri': ['Rahuri Bus Stand', 'MPKV University Gate', 'Rahuri Factory'],
+          'Ahilyanagar': ['Ahilyanagar Maliwada Stand', 'Tarakpur Bus Stand', 'Savedi Premdan Chowk', 'MIDC Bypass'],
+          'Alephata': ['Alephata Chowk', 'Pune-Nashik Highway Bypass', 'Otur Phata'],
+          'Pune (Wakad / Hinjawadi)': ['Wakad Flyover Bridge', 'Hinjawadi Phase 1 Circle', 'Bhumkar Chowk', 'Balewadi High Street'],
+          'Pune (Shivajinagar)': ['Shivajinagar Bus Stand', 'Sancheti Chowk', 'Swargate Stand', 'Sangamwadi Parking'],
+          'Pune Airport (Lohegaon)': ['Pune Airport Arrival Gate 1', 'Viman Nagar Phoenix Mall', 'Kharadi Bypass', 'Yerwada Chowk']
+        }
       },
 
       rides: [],
@@ -144,6 +154,8 @@
       source: 'source',
       destination: 'destination',
       vehicleName: 'vehicle_name',
+      pickupPoint: 'pickup_point',
+      dropPoint: 'drop_point',
       capacity: 'capacity',
       pricePerSeat: 'price_per_seat',
       parcelEnabled: 'parcel_enabled',
@@ -200,7 +212,8 @@
       parcelTypes: 'parcel_types',
       parcelCategories: 'parcel_categories',
       alternativeTravelBaselinePerTrip: 'alternative_travel_baseline_per_trip',
-      popularCities: 'popular_cities'
+      popularCities: 'popular_cities',
+      routePoints: 'route_points'
     }
   };
 
@@ -470,11 +483,12 @@
     if (!supabaseClient) return;
     try {
       const sessionUid = getSavedSessionUserId();
-      const [ridesRes, seatRes, parcelRes, cfgRes, vendorsRes, sessionRes] = await Promise.all([
+      const [ridesRes, seatRes, parcelRes, cfgRes, routePtsRes, vendorsRes, sessionRes] = await Promise.all([
         supabaseClient.from('rides').select('*'),
         supabaseClient.from('seat_bookings').select('*'),
         supabaseClient.from('parcel_bookings').select('*'),
         supabaseClient.from('backend_config').select('*').eq('id', 1).maybeSingle(),
+        supabaseClient.from('route_points').select('*').eq('is_active', true).order('sort_order', { ascending: true }),
         supabaseClient.rpc('dailycab_list_vendors_public'),
         sessionUid ? supabaseClient.rpc('dailycab_get_session_user', { p_user_id: sessionUid }) : Promise.resolve({ data: null })
       ]);
@@ -484,12 +498,23 @@
       if (parcelRes.error) throw parcelRes.error;
 
       const nextState = createSeedState();
+      const seedRoutePoints = nextState.backendConfig.routePoints;
       nextState.users = [];
       nextState.rides = (ridesRes.data || []).map(r => mapFromDb(r, SB_FIELD_MAPS.rides));
       nextState.seatBookings = (seatRes.data || []).map(b => mapFromDb(b, SB_FIELD_MAPS.seatBookings));
       nextState.parcelBookings = (parcelRes.data || []).map(p => mapFromDb(p, SB_FIELD_MAPS.parcelBookings));
       if (cfgRes.data) {
         nextState.backendConfig = mapFromDb(cfgRes.data, SB_FIELD_MAPS.backendConfig);
+      }
+      if (!nextState.backendConfig.routePoints || Object.keys(nextState.backendConfig.routePoints).length === 0) {
+        const grouped = {};
+        if (routePtsRes && Array.isArray(routePtsRes.data) && routePtsRes.data.length > 0) {
+          routePtsRes.data.forEach(rp => {
+            if (!grouped[rp.city]) grouped[rp.city] = [];
+            grouped[rp.city].push(rp.point_name);
+          });
+        }
+        nextState.backendConfig.routePoints = Object.keys(grouped).length > 0 ? grouped : seedRoutePoints;
       }
 
       const vendorList = Array.isArray(vendorsRes.data) ? vendorsRes.data : [];

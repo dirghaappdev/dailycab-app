@@ -22,6 +22,8 @@ export interface Ride {
   departure_time: string;
   source: string;
   destination: string;
+  pickup_point?: string;
+  drop_point?: string;
   vehicle_name: string;
   capacity: number;
   price_per_seat: number;
@@ -104,6 +106,7 @@ export interface BackendConfig {
   parcel_types: string[];
   parcel_categories: ParcelCategoryRule[];
   alternative_travel_baseline_per_trip: number;
+  route_points?: Record<string, string[]>;
   app_version: string;
 }
 

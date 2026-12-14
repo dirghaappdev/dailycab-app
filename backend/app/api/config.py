@@ -33,6 +33,8 @@ def update_backend_rules(
     cfg.parcel_weights = payload.parcel_weights
     if payload.alternative_travel_baseline_per_trip is not None:
         cfg.alternative_travel_baseline_per_trip = payload.alternative_travel_baseline_per_trip
+    if payload.route_points is not None:
+        cfg.route_points = payload.route_points
 
     db.commit()
     db.refresh(cfg)
