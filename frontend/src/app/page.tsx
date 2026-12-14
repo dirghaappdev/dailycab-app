@@ -11,6 +11,7 @@ export default function AuthPage() {
   const router = useRouter();
   const { user, loading, setSession } = useAuth();
 
+  const [showSplash, setShowSplash] = useState(true);
   const [authStep, setAuthStep] = useState<'phone' | 'pin' | 'otp' | 'signup'>('phone');
   const [authPhone, setAuthPhone] = useState('');
   const [password, setPassword] = useState('');
@@ -31,6 +32,11 @@ export default function AuthPage() {
   const [verifiedToken, setVerifiedToken] = useState('');
   const [otpSending, setOtpSending] = useState(false);
   const [otpCooldown, setOtpCooldown] = useState(0);
+
+  useEffect(() => {
+    const t = setTimeout(() => setShowSplash(false), 1100);
+    return () => clearTimeout(t);
+  }, []);
 
   useEffect(() => {
     if (otpCooldown <= 0) return;
@@ -237,42 +243,33 @@ export default function AuthPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col justify-between bg-slate-50 text-brand-blueDeep">
-      <header className="bg-brand-blue text-white border-b-4 border-brand-green shadow-md">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <img src="/dailycab-logo.jpg" alt="Daily Cab Logo" className="w-10 h-10 rounded-xl object-cover border border-white/60 shadow-md" />
-            <div>
-              <div className="font-bold text-lg tracking-tight text-white">daily cab</div>
-              <div className="text-[10px] font-semibold text-blue-100 uppercase tracking-wider">
-                Your Journey. Our Commitment.
-              </div>
-            </div>
+    <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 text-brand-blueDeep px-4 py-8 relative overflow-hidden">
+      {showSplash && (
+        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-brand-blue text-white px-6">
+          <div className="w-24 h-24 rounded-3xl bg-white border-2 border-white/70 overflow-hidden shadow-2xl mb-5 animate-pulse">
+            <img src="/dailycab-logo.jpg" alt="Daily Cab Logo" className="w-full h-full object-cover" />
           </div>
-          <span className="px-2.5 py-1 rounded-full bg-white/15 border border-white/25 text-xs font-mono text-brand-greenLight font-bold">
-            v2.0.0
-          </span>
+          <div className="font-bold text-3xl tracking-tight text-white">daily cab</div>
+          <div className="text-xs font-semibold text-blue-100 uppercase tracking-widest mt-1">
+            Your Journey. Our Commitment.
+          </div>
+          <div className="w-36 h-1.5 rounded-full bg-white/20 overflow-hidden mt-6">
+            <div className="h-full w-1/2 bg-brand-green rounded-full animate-pulse" />
+          </div>
         </div>
-      </header>
+      )}
 
-      <main className="flex-1 flex items-center justify-center px-4 py-10">
-        <div className="max-w-5xl w-full grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-          {/* Brand Story + Demo Quick Fill */}
-          <div className="lg:col-span-6 space-y-6">
-            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-emerald-100 border border-emerald-300 text-emerald-900">
-              One App • Automatic Role Detection
-            </span>
-            <h1 className="text-3xl sm:text-5xl font-black text-brand-blueDeep leading-tight">
-              Unified Mobility for <span className="text-brand-blue underline decoration-brand-green decoration-4 underline-offset-4">Riders, Admins &amp; Vendors</span>
-            </h1>
-            <p className="text-slate-600 text-sm sm:text-base leading-relaxed">
-              Sign in with your mobile number or email — zero login dropdowns. The backend detects your role and opens your tailored workspace automatically.
-            </p>
+      <div className="w-full max-w-md mx-auto space-y-5 relative z-10">
+        <div className="flex flex-col items-center text-center">
+          <img src="/dailycab-logo.jpg" alt="Daily Cab Logo" className="w-16 h-16 rounded-2xl object-cover border-2 border-blue-200 shadow-md mb-3" />
+          <div className="font-bold text-2xl tracking-tight text-brand-blueDeep">daily cab</div>
+          <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mt-0.5">
+            Your Journey. Our Commitment.
           </div>
+        </div>
 
-          {/* Auth Card */}
-          <div className="lg:col-span-6">
-            <div className="futuristic-card rounded-3xl p-6 sm:p-8 max-w-md mx-auto">
+        {/* Auth Card */}
+        <div className="futuristic-card rounded-3xl p-6 sm:p-8 w-full">
               {authStep === 'phone' && (
                 <form onSubmit={handlePhoneProceed} className="space-y-4">
                   <div>
@@ -313,6 +310,12 @@ export default function AuthPage() {
                   >
                     {submitting ? 'Checking...' : 'Proceed →'}
                   </button>
+
+                  <p className="text-[11px] text-center text-slate-500 pt-1">
+                    By continuing, you agree to our{' '}
+                    <Link href="/policies/privacy" className="text-brand-blue font-semibold hover:underline">Privacy Policy</Link> &amp;{' '}
+                    <Link href="/policies/terms" className="text-brand-blue font-semibold hover:underline">Terms</Link>.
+                  </p>
                 </form>
               )}
 
@@ -466,21 +469,8 @@ export default function AuthPage() {
                   </button>
                 </form>
               )}
-            </div>
-          </div>
         </div>
-      </main>
-
-      <footer className="border-t border-blue-100 bg-white/90 py-4 px-4 text-xs text-slate-600">
-        <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
-          <span>© 2026 DailyCab Services • Version 2.0.0</span>
-          <div className="flex items-center gap-4 font-semibold text-brand-blue">
-            <Link href="/policies/about" className="hover:underline">About Us</Link>
-            <Link href="/policies/privacy" className="hover:underline">Privacy Policy</Link>
-            <Link href="/policies/terms" className="hover:underline">Terms of Service</Link>
-          </div>
-        </div>
-      </footer>
+      </div>
     </div>
   );
 }

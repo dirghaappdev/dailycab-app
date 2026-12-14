@@ -439,9 +439,13 @@
       focusIncompletePinOtp('reg-mobile-otp');
     }
     if (hintEl) {
-      hintEl.textContent = res.test_otp
-        ? `Test OTP: ${res.test_otp}`
-        : `OTP sent to +91 ${phone}`;
+      if (res.test_otp) {
+        hintEl.textContent = `Test OTP: ${res.test_otp}`;
+        hintEl.className = 'text-xs font-black px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300';
+      } else {
+        hintEl.textContent = `OTP sent to +91 ${phone}`;
+        hintEl.className = 'text-[11px] font-semibold text-brand-blue';
+      }
     }
     showToast(
       res.test_otp
@@ -3611,6 +3615,19 @@
     detectAndroidDeviceAccount();
     renderApp();
     updateCloudStatusBadge(Store.getCloudStatus ? Store.getCloudStatus() : null);
+
+    const splashEl = document.getElementById('app-splash');
+    if (splashEl) {
+      setTimeout(() => {
+        splashEl.classList.add('opacity-0');
+        setTimeout(() => {
+          splashEl.classList.add('hidden');
+          if (!getCurrentUser()) {
+            document.getElementById('auth-phone')?.focus();
+          }
+        }, 320);
+      }, 1050);
+    }
 
     if (Store.initCloudSync) {
       Store.initCloudSync((cloudState, status) => {

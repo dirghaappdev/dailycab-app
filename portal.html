@@ -143,102 +143,42 @@
   <!-- Toast Notification Container -->
   <div id="toast-container" class="fixed top-4 right-4 z-[100] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
 
+  <!-- Splash Screen Overlay -->
+  <div id="app-splash" class="fixed inset-0 z-[200] flex flex-col items-center justify-center bg-brand-blue text-white transition-opacity duration-300 px-6">
+    <div class="w-24 h-24 rounded-3xl bg-brand-cream border-2 border-white/70 overflow-hidden shadow-2xl mb-5 flex items-center justify-center animate-pulse">
+      <img src="assets/dailycab-logo.jpg" alt="Daily Cab Logo" class="w-full h-full object-cover">
+    </div>
+    <div class="font-display font-black text-3xl tracking-tight text-white">daily cab</div>
+    <div class="text-xs font-semibold text-blue-100 tracking-widest uppercase mt-1">
+      Your Journey. Our Commitment.
+    </div>
+    <div class="w-36 h-1.5 rounded-full bg-white/20 overflow-hidden mt-6">
+      <div class="h-full w-1/2 bg-brand-green rounded-full animate-pulse"></div>
+    </div>
+  </div>
+
   <!-- =========================================================
-       1. UNIFIED AUTHENTICATION VIEW (Login + Inclusive Signup)
+       1. UNIFIED AUTHENTICATION VIEW (Clean Login Card Only)
        ========================================================= -->
-  <div id="auth-screen" class="min-h-screen flex flex-col justify-between relative overflow-hidden">
+  <div id="auth-screen" class="min-h-screen flex flex-col items-center justify-center relative overflow-hidden px-4 py-8">
     <!-- Subtle Solid Background Decor -->
     <div class="absolute -top-36 -left-32 w-96 h-96 bg-blue-200/40 rounded-full blur-3xl pointer-events-none"></div>
     <div class="absolute -bottom-36 -right-32 w-96 h-96 bg-emerald-200/40 rounded-full blur-3xl pointer-events-none"></div>
 
-    <!-- Top Strip -->
-    <header class="relative z-10 bg-brand-blue text-white border-b-4 border-brand-green shadow-md">
-      <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-        <a href="index.html" class="flex items-center gap-3 group">
-          <div class="w-11 h-11 rounded-xl bg-brand-cream border border-white/60 overflow-hidden shadow-md shrink-0 flex items-center justify-center">
-            <img src="assets/dailycab-logo.jpg" alt="Daily Cab Logo" class="w-full h-full object-cover">
-          </div>
-          <div>
-            <div class="font-display font-black text-xl tracking-tight text-white flex items-center gap-2">
-              daily cab
-              <span class="text-[10px] px-2 py-0.5 rounded-full bg-brand-green text-brand-blueDeep font-black uppercase tracking-wider">Web App</span>
-            </div>
-            <div class="text-[10px] font-semibold text-blue-100 tracking-wider uppercase">
-              Your Journey. Our Commitment.
-            </div>
-          </div>
-        </a>
-
-        <div class="flex items-center gap-3 text-xs">
-          <a href="index.html" class="text-white/95 hover:text-brand-greenLight transition font-semibold hidden sm:inline-flex items-center gap-1.5">
-            <i class="fa-solid fa-globe"></i> Main Website
-          </a>
-          <a href="app.html" class="text-white/95 hover:text-brand-greenLight transition font-semibold hidden sm:inline-flex items-center gap-1.5">
-            <i class="fa-solid fa-mobile-screen"></i> App Showcase
-          </a>
-          <button type="button" onclick="openFirebaseSetupModal()" data-cloud-status-btn
-            class="px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white font-semibold text-[11px] inline-flex items-center gap-1.5 transition">
-            <span data-cloud-dot class="w-2 h-2 rounded-full bg-amber-300"></span>
-            <span data-cloud-label>Local DB</span>
-          </button>
-          <span class="px-2.5 py-1 rounded-full bg-white/15 border border-white/25 text-brand-greenLight font-mono text-[11px] font-bold hidden sm:inline-flex">
-            v2.0.0
-          </span>
+    <div class="relative z-10 w-full max-w-md mx-auto space-y-5">
+      <!-- Compact Brand Header -->
+      <div class="flex flex-col items-center text-center">
+        <div class="w-16 h-16 rounded-2xl bg-brand-cream border-2 border-blue-200 overflow-hidden shadow-md mb-3 flex items-center justify-center">
+          <img src="assets/dailycab-logo.jpg" alt="Daily Cab Logo" class="w-full h-full object-cover">
+        </div>
+        <div class="font-display font-black text-2xl tracking-tight text-brand-blueDeep">daily cab</div>
+        <div class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mt-0.5">
+          Your Journey. Our Commitment.
         </div>
       </div>
-    </header>
 
-    <!-- Main Auth Content -->
-    <main class="relative z-10 flex-1 flex items-center justify-center px-4 py-8 sm:py-12">
-      <div class="max-w-5xl w-full grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-
-        <!-- Left Brand & Unified App Overview -->
-        <div class="lg:col-span-6 space-y-6 text-center lg:text-left">
-          <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider badge-eco-future shadow-sm">
-            <i class="fa-solid fa-layer-group text-emerald-600"></i> One App • Automatic Role Detection
-          </div>
-
-          <h1 class="font-display font-black text-3xl sm:text-4xl lg:text-5xl text-brand-blueDeep leading-tight">
-            One Smart Portal for
-            <span class="text-brand-blue underline decoration-brand-green decoration-4 underline-offset-4">Riders, Admins &amp; Vendors</span>
-          </h1>
-
-          <p class="text-slate-600 text-sm sm:text-base leading-relaxed max-w-xl mx-auto lg:mx-0">
-            Sign in once with your mobile number or email — no confusing role dropdowns. DailyCab automatically opens your tailored workspace for seat booking, parcel delivery, dispatch management, or vendor trips.
-          </p>
-
-          <!-- Capability Pills -->
-          <div class="grid grid-cols-2 gap-3 text-left max-w-xl mx-auto lg:mx-0">
-            <div class="p-3.5 rounded-2xl bg-white border border-blue-100 shadow-sm">
-              <div class="flex items-center gap-2 text-brand-blue font-bold text-xs mb-1">
-                <i class="fa-solid fa-user-check"></i> Passengers
-              </div>
-              <p class="text-[11px] text-slate-500">Book seats &amp; parcels, view backend rules, pay securely, and track money saved.</p>
-            </div>
-            <div class="p-3.5 rounded-2xl bg-white border border-blue-100 shadow-sm">
-              <div class="flex items-center gap-2 text-brand-blueDark font-bold text-xs mb-1">
-                <i class="fa-solid fa-shield-halved"></i> Admin Dispatch
-              </div>
-              <p class="text-[11px] text-slate-500">Post rides, approve requests, share overflow seats to vendors, edit live rules.</p>
-            </div>
-            <div class="p-3.5 rounded-2xl bg-white border border-emerald-200 shadow-sm">
-              <div class="flex items-center gap-2 text-emerald-700 font-bold text-xs mb-1">
-                <i class="fa-solid fa-car-side"></i> Fleet Vendors
-              </div>
-              <p class="text-[11px] text-slate-500">View admin-shared rides, pickup &amp; drop passengers, track seats &amp; payouts.</p>
-            </div>
-            <div class="p-3.5 rounded-2xl bg-white border border-blue-100 shadow-sm">
-              <div class="flex items-center gap-2 text-sky-700 font-bold text-xs mb-1">
-                <i class="fa-solid fa-clipboard-check"></i> Dispatch Helpers
-              </div>
-              <p class="text-[11px] text-slate-500">Verify passenger boarding and parcel handoffs at route pickup hubs.</p>
-            </div>
-          </div>
-        </div>
-
-        <!-- Right Auth Card (Mobile-First Unified Sign In & Sign Up) -->
-        <div class="lg:col-span-6">
-          <div class="futuristic-card rounded-3xl p-6 sm:p-8 max-w-md mx-auto">
+      <!-- Auth Card -->
+      <div class="futuristic-card rounded-3xl p-6 sm:p-8 w-full">
 
             <!-- STEP 1: ENTER 10-DIGIT MOBILE NUMBER + PROCEED -->
             <form id="auth-step-phone" onsubmit="handlePhoneProceed(event)" class="space-y-4">
@@ -397,23 +337,8 @@
             </form>
 
             <div id="auth-error" class="hidden mt-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium"></div>
-          </div>
-        </div>
-
       </div>
-    </main>
-
-    <!-- Auth Footer with Policy URLs -->
-    <footer class="relative z-10 border-t border-blue-100 bg-white/90 py-4 px-4 text-xs text-slate-600">
-      <div class="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
-        <div>© <span id="auth-year">2026</span> DailyCab Services • Version 2.0.0</div>
-        <div class="flex items-center gap-4 font-semibold text-brand-blue">
-          <button type="button" onclick="openPolicyModal('about')" class="hover:underline">About Us</button>
-          <button type="button" onclick="openPolicyModal('privacy')" class="hover:underline">Privacy Policy</button>
-          <button type="button" onclick="openPolicyModal('terms')" class="hover:underline">Terms of Service</button>
-        </div>
-      </div>
-    </footer>
+    </div>
   </div>
 
   <!-- =========================================================
@@ -517,15 +442,15 @@
 
   <!-- Supabase JS SDK (primary live PostgreSQL cloud database) -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="supabase-config.js?v=opt1_18"></script>
+  <script src="supabase-config.js?v=opt1_19"></script>
 
   <!-- Firebase Compat SDK (optional alternative cloud database) -->
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-  <script src="firebase-config.js?v=opt1_18"></script>
+  <script src="firebase-config.js?v=opt1_19"></script>
 
   <!-- Scripts (cache-busted so browser always loads latest Option 1 theme) -->
-  <script src="portal-store.js?v=opt1_18"></script>
-  <script src="portal.js?v=opt1_18"></script>
+  <script src="portal-store.js?v=opt1_19"></script>
+  <script src="portal.js?v=opt1_19"></script>
 </body>
 </html>

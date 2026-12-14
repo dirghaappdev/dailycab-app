@@ -166,6 +166,18 @@ Deno.serve(async (req: Request) => {
 
     const otp = String(data.test_otp || "");
     const cleanPhone = String(data.phone || "");
+    const liveSmsEnabled = Deno.env.get("ENABLE_LIVE_SMS") === "true";
+
+    if (!liveSmsEnabled) {
+      return jsonResponse({
+        ok: true,
+        phone: cleanPhone,
+        expires_in: data.expires_in,
+        sms_delivered: false,
+        test_otp: otp,
+      });
+    }
+
     const sms = await dispatchSms(cleanPhone, otp);
 
     if (sms.provider && !sms.delivered) {
