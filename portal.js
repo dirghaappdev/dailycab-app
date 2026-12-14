@@ -1601,7 +1601,11 @@
                         <a href="tel:${escapeHtml(vendor.phone)}" class="px-2.5 py-1 rounded-lg bg-brand-green text-brand-blueDeep font-bold hover:bg-emerald-300">Call</a>
                       </div>
                     ` : ''}
-                    ${b.adminNote ? `<p class="text-[11px] text-slate-600 italic"><i class="fa-solid fa-comment-dots mr-1"></i>${escapeHtml(b.adminNote)}</p>` : ''}
+                    ${b.adminNote ? `
+                      <div class="${b.status === 'rejected' ? 'p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-medium' : 'text-[11px] text-slate-600 italic'}">
+                        <i class="fa-solid ${b.status === 'rejected' ? 'fa-circle-exclamation text-rose-600' : 'fa-comment-dots'} mr-1"></i>${escapeHtml(b.adminNote)}
+                      </div>
+                    ` : ''}
                   </div>
                 `;
               }).join('')}
@@ -1634,6 +1638,11 @@
                     <span>Probable Rate: <strong class="text-lime-900">${Store.formatCurrency(p.probableMin)} – ${Store.formatCurrency(p.probableMax)}</strong></span>
                   </div>
                   <div class="text-xs text-slate-600">Receiver: ${escapeHtml(p.receiverName)} (${escapeHtml(p.receiverPhone)})</div>
+                  ${p.adminNote ? `
+                    <div class="${p.status === 'rejected' ? 'p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-medium' : 'text-[11px] text-slate-600 italic'}">
+                      <i class="fa-solid ${p.status === 'rejected' ? 'fa-circle-exclamation text-rose-600' : 'fa-comment-dots'} mr-1"></i>${escapeHtml(p.adminNote)}
+                    </div>
+                  ` : ''}
                 </div>
               `).join('')}
             </div>
@@ -2225,6 +2234,12 @@
           </div>
         ` : ''}
 
+        ${b.status === 'rejected' && b.adminNote ? `
+          <div class="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">
+            <i class="fa-solid fa-circle-exclamation mr-1 text-rose-600"></i><strong>${escapeHtml(b.adminNote)}</strong>
+          </div>
+        ` : ''}
+
         <!-- Admin Decision Actions -->
         <div class="flex flex-wrap gap-2 pt-2 border-t border-blue-200">
           ${b.status !== 'approved' && b.status !== 'completed' ? `
@@ -2238,7 +2253,7 @@
             <i class="fa-solid fa-share-nodes mr-1"></i>${vendor ? 'Reassign Vendor' : 'Share to Vendor'}
           </button>
           ${b.status !== 'rejected' ? `
-            <button type="button" onclick="adminUpdateSeatStatus('${b.id}', 'rejected')"
+            <button type="button" onclick="openRejectModal('seat', '${b.id}')"
               class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold">
               <i class="fa-solid fa-xmark mr-1"></i>Reject
             </button>
@@ -2248,7 +2263,11 @@
     `;
   }
 
-  window.adminUpdateSeatStatus = function (bookingId, newStatus) {
+  window.adminUpdateSeatStatus = function (bookingId, newStatus, rejectionNote = '') {
+    if (newStatus === 'rejected' && !String(rejectionNote || '').trim()) {
+      openRejectModal('seat', bookingId);
+      return;
+    }
     const bk = state.seatBookings.find(b => b.id === bookingId);
     if (!bk) return;
     bk.status = newStatus;
@@ -2257,7 +2276,7 @@
       bk.vendorStatus = null;
       bk.adminNote = 'Approved by Admin after passenger clarification.';
     } else if (newStatus === 'rejected') {
-      bk.adminNote = 'Rejected by Admin.';
+      bk.adminNote = String(rejectionNote).trim();
     }
     showToast(`Booking ${bookingId} marked as ${newStatus}.`, 'success');
     saveAndRender();
@@ -2361,13 +2380,19 @@
           Probable Range: <strong class="text-lime-900">${Store.formatCurrency(p.probableMin)} – ${Store.formatCurrency(p.probableMax)}</strong> • Final: <strong class="text-brand-blue">${Store.formatCurrency(p.finalAmount)}</strong>
         </div>
 
+        ${p.status === 'rejected' && p.adminNote ? `
+          <div class="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">
+            <i class="fa-solid fa-circle-exclamation mr-1 text-rose-600"></i><strong>${escapeHtml(p.adminNote)}</strong>
+          </div>
+        ` : ''}
+
         <div class="flex flex-wrap gap-2 pt-2 border-t border-blue-200">
           <a href="tel:${escapeHtml(p.senderPhone)}" class="px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-brand-blue text-xs font-bold">
             <i class="fa-solid fa-phone mr-1"></i>Call Sender
           </a>
           ${p.status === 'pending' ? `
             <button type="button" onclick="adminUpdateParcelStatus('${p.id}', 'approved')" class="px-3 py-1.5 rounded-lg bg-brand-blue text-white text-xs font-bold">Approve</button>
-            <button type="button" onclick="adminUpdateParcelStatus('${p.id}', 'rejected')" class="px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold">Reject</button>
+            <button type="button" onclick="openRejectModal('parcel', '${p.id}')" class="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold">Reject</button>
           ` : ''}
           ${p.status === 'approved' ? `
             <button type="button" onclick="adminUpdateParcelStatus('${p.id}', 'in_transit')" class="px-3 py-1.5 rounded-lg btn-cab-green text-xs font-black">Mark In-Transit</button>
@@ -2380,12 +2405,145 @@
     `;
   }
 
-  window.adminUpdateParcelStatus = function (parcelId, status) {
+  window.adminUpdateParcelStatus = function (parcelId, status, rejectionNote = '') {
+    if (status === 'rejected' && !String(rejectionNote || '').trim()) {
+      openRejectModal('parcel', parcelId);
+      return;
+    }
     const pcl = state.parcelBookings.find(p => p.id === parcelId);
     if (!pcl) return;
     pcl.status = status;
+    if (status === 'rejected') {
+      pcl.adminNote = String(rejectionNote).trim();
+    } else if (status === 'approved' && (!pcl.adminNote || pcl.adminNote.startsWith('Parcel request raised'))) {
+      pcl.adminNote = 'Approved by Admin.';
+    }
     showToast(`Parcel ${parcelId} updated to ${status.replace('_', ' ')}.`, 'success');
     saveAndRender();
+  };
+
+  window.openRejectModal = function (kind, itemId) {
+    const isParcel = kind === 'parcel';
+    const item = isParcel
+      ? state.parcelBookings.find(p => p.id === itemId)
+      : state.seatBookings.find(b => b.id === itemId);
+    if (!item) return;
+
+    const ride = state.rides.find(r => r.id === item.rideId);
+    const cfgReasons = state.backendConfig && Array.isArray(state.backendConfig.rejectionReasons)
+      ? state.backendConfig.rejectionReasons.map(r => String(r || '').trim()).filter(Boolean)
+      : [];
+    const reasons = cfgReasons.length
+      ? cfgReasons
+      : (Array.isArray(Store.REJECTION_REASONS) && Store.REJECTION_REASONS.length
+        ? Store.REJECTION_REASONS
+        : ['Passenger Not Reachable', 'Duplicate Booking', 'Travel Plan Cancelled', 'Seats / Cab Unavailable', 'Pickup Point Out of Route', 'Other']);
+
+    const subtitle = isParcel
+      ? `${escapeHtml(item.senderName)} • ${escapeHtml(item.parcelType)} (${escapeHtml(item.source)} → ${escapeHtml(item.destination)})`
+      : `${escapeHtml(item.passengerName)} • ${item.seats} Seat${item.seats > 1 ? 's' : ''}${ride ? ` (${escapeHtml(ride.source)} → ${escapeHtml(ride.destination)})` : ''}`;
+
+    const modalRoot = document.getElementById('modal-root');
+    const modalCard = document.getElementById('modal-card');
+    modalRoot.classList.remove('hidden');
+    modalRoot.classList.add('flex');
+
+    modalCard.innerHTML = `
+      <div class="flex items-start justify-between gap-2 mb-4">
+        <div>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-rose-700">Admin Decision Required</span>
+          <h3 class="font-display font-bold text-xl text-brand-blueDeep">Reject ${isParcel ? 'Parcel' : 'Booking'} ${escapeHtml(item.id)}</h3>
+          <p class="text-xs text-slate-600 mt-0.5">${subtitle}</p>
+        </div>
+        <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-blue-50 hover:bg-blue-100 text-brand-blueDeep flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <form onsubmit="submitRejectBooking(event, '${escapeHtml(kind)}', '${escapeHtml(itemId)}')" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">
+            Reason for Rejection <span class="text-rose-600">*</span>
+          </label>
+          <select id="reject-reason-select" required onchange="toggleCustomRejectReason()"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            <option value="">Select rejection reason...</option>
+            ${reasons.map(r => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join('')}
+          </select>
+        </div>
+
+        <div>
+          <label id="reject-note-label" class="block text-xs font-semibold text-slate-700 mb-1">
+            Additional Note (Optional)
+          </label>
+          <textarea id="reject-reason-note" rows="2" placeholder="Optional details shown to passenger..."
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 placeholder-slate-400"></textarea>
+        </div>
+
+        <div id="reject-reason-error" class="hidden p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium"></div>
+
+        <div class="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 pt-1">
+          <button type="button" onclick="closeModal()"
+            class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-xs font-bold text-brand-blue text-center">
+            Cancel
+          </button>
+          <button type="submit"
+            class="w-full sm:flex-1 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs uppercase tracking-wider transition inline-flex items-center justify-center gap-1.5">
+            <i class="fa-solid fa-ban"></i>
+            <span>Confirm Rejection</span>
+          </button>
+        </div>
+      </form>
+    `;
+  };
+
+  window.toggleCustomRejectReason = function () {
+    const sel = document.getElementById('reject-reason-select');
+    const noteEl = document.getElementById('reject-reason-note');
+    const labelEl = document.getElementById('reject-note-label');
+    if (!sel || !noteEl || !labelEl) return;
+    const isOther = sel.value === 'Other';
+    noteEl.required = isOther;
+    noteEl.placeholder = isOther ? 'Please enter the custom rejection reason...' : 'Optional details shown to passenger...';
+    labelEl.innerHTML = isOther
+      ? 'Custom Reason <span class="text-rose-600">*</span>'
+      : 'Additional Note (Optional)';
+  };
+
+  window.submitRejectBooking = function (e, kind, itemId) {
+    e.preventDefault();
+    const sel = document.getElementById('reject-reason-select');
+    const noteEl = document.getElementById('reject-reason-note');
+    const errEl = document.getElementById('reject-reason-error');
+    const reason = (sel?.value || '').trim();
+    const extra = (noteEl?.value || '').trim();
+
+    if (!reason) {
+      if (errEl) {
+        errEl.textContent = 'Please select a reason for rejection.';
+        errEl.classList.remove('hidden');
+      }
+      return;
+    }
+    if (reason === 'Other' && !extra) {
+      if (errEl) {
+        errEl.textContent = 'Please enter a custom reason when "Other" is selected.';
+        errEl.classList.remove('hidden');
+      }
+      noteEl?.focus();
+      return;
+    }
+
+    const formattedReason = reason === 'Other'
+      ? `Rejected: ${extra}`
+      : (extra ? `Rejected: ${reason} — ${extra}` : `Rejected: ${reason}`);
+
+    closeModal();
+    if (kind === 'parcel') {
+      adminUpdateParcelStatus(itemId, 'rejected', formattedReason);
+    } else {
+      adminUpdateSeatStatus(itemId, 'rejected', formattedReason);
+    }
   };
 
   // --- Admin Backend Rules & Parcel Pricing Configurator ---
@@ -2409,6 +2567,22 @@
             <textarea id="cfg-parcel-rules" rows="7"
               class="w-full p-3.5 rounded-xl bg-slate-50 border border-emerald-300 text-xs text-slate-900 leading-relaxed">${escapeHtml(state.backendConfig.parcelRules.join('\n'))}</textarea>
           </div>
+        </div>
+
+        <div class="glass-panel-dark rounded-3xl p-5 space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+            <h2 class="font-display font-bold text-base text-rose-800">
+              <i class="fa-solid fa-ban mr-1.5 text-rose-600"></i>Booking Rejection Reasons (1 per line)
+            </h2>
+            <span class="text-[11px] text-slate-600">Admins must select one of these reasons when rejecting a ride or parcel. Include <code>Other</code> to allow custom text.</span>
+          </div>
+          <textarea id="cfg-rejection-reasons" rows="5"
+            class="w-full p-3.5 rounded-xl bg-slate-50 border border-rose-200 text-xs text-slate-900 leading-relaxed">${escapeHtml(
+              (Array.isArray(state.backendConfig.rejectionReasons) && state.backendConfig.rejectionReasons.length
+                ? state.backendConfig.rejectionReasons
+                : (Store.REJECTION_REASONS || [])
+              ).join('\n')
+            )}</textarea>
         </div>
 
         <div class="glass-panel-dark rounded-3xl p-5 space-y-4">
@@ -2453,8 +2627,12 @@
   window.saveBackendRules = function () {
     const bkLines = document.getElementById('cfg-booking-rules').value.split('\n').map(s => s.trim()).filter(Boolean);
     const pclLines = document.getElementById('cfg-parcel-rules').value.split('\n').map(s => s.trim()).filter(Boolean);
+    const rejLines = (document.getElementById('cfg-rejection-reasons')?.value || '').split('\n').map(s => s.trim()).filter(Boolean);
     state.backendConfig.bookingRules = bkLines;
     state.backendConfig.parcelRules = pclLines;
+    state.backendConfig.rejectionReasons = rejLines.length > 0
+      ? Array.from(new Set(rejLines))
+      : [...(Store.REJECTION_REASONS || ['Passenger Not Reachable', 'Duplicate Booking', 'Travel Plan Cancelled', 'Other'])];
 
     state.backendConfig.parcelWeights.forEach(w => {
       const minVal = Number(document.getElementById(`w-min-${w.id}`)?.value || w.minPrice);
@@ -3448,27 +3626,27 @@
         title: 'Privacy Policy',
         url: 'https://dailycab.co.in/privacy-policy',
         body: [
-          'DailyCab collects your name, mobile number, email, and pickup/drop locations solely to coordinate cab rides, parcel transit, and partner vendor dispatch.',
-          'Your contact details are shared only with the assigned DailyCab dispatch admin, helper, or verified partner vendor fulfilling your trip.',
-          'You may edit or permanently delete your profile anytime from Settings > Delete Profile.'
+          'DailyCab collects your name, mobile number, optional email, and pickup/drop locations solely to coordinate cab rides, parcel transit, and partner vendor dispatch.',
+          'Your 6-digit login PIN is cryptographically protected, and your contact details are shared strictly with the assigned DailyCab dispatch admin, hub helper, or verified partner vendor fulfilling your trip.',
+          'We do not sell personal data to third parties. You may update or permanently delete your profile anytime from Settings > Delete Profile, or contact +91 9529657004 / support@dailycab.co.in.'
         ]
       },
       about: {
         title: 'About DailyCab',
         url: 'https://dailycab.co.in/about',
         body: [
-          'DailyCab connects daily commuters, families, and parcel senders across Shrirampur, Sangamner, Rahuri, Ahilyanagar, and Pune.',
-          'Our unified platform seamlessly connects passengers, dispatch admins, hub helpers, and trusted fleet vendors to ensure zero unserved rides even during peak demand.',
-          `Support Helpline: ${Store.APP_META.supportPhone} • Email: ${Store.APP_META.supportEmail}`
+          'DailyCab (Daily Pune Cab) connects daily commuters, families, and parcel senders across Shrirampur, Sangamner, Rahuri, Ahilyanagar, and Pune.',
+          'Services include daily AC seat-sharing, door-to-door private Sedans & SUVs, Pune Airport transfers, and scheduled intercity parcel transit via our unified dispatch network.',
+          `Support Helpline: ${Store.APP_META.supportPhone} • Email: ${Store.APP_META.supportEmail} • Website: https://dailycab.co.in`
         ]
       },
       terms: {
-        title: 'Terms of Service',
+        title: 'Terms & Conditions',
         url: 'https://dailycab.co.in/terms',
         body: [
-          'Seat bookings and parcel requests are subject to admin verification and scheduled vehicle availability.',
+          'Seat bookings and parcel requests are subject to scheduled vehicle availability and admin confirmation. Passengers should arrive at pickup points 10 minutes prior to departure.',
           'During high-demand slots, confirmed overflow bookings may be served by verified DailyCab partner vendors at the agreed fare.',
-          'Parcel bookings must comply with prohibited-item guidelines displayed on the parcel confirmation screen.'
+          'Parcel bookings must comply with prohibited-item guidelines (no illegal, hazardous, or flammable items). Cancellations/refunds apply per dispatch policy; governed by Indian law in Maharashtra.'
         ]
       }
     };

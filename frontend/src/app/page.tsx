@@ -320,8 +320,10 @@ export default function AuthPage() {
 
                   <p className="text-[11px] text-center text-slate-500 pt-1">
                     By continuing, you agree to our{' '}
-                    <Link href="/policies/privacy" className="text-brand-blue font-semibold hover:underline">Privacy Policy</Link> &amp;{' '}
-                    <Link href="/policies/terms" className="text-brand-blue font-semibold hover:underline">Terms</Link>.
+                    <Link href="/privacy-policy" className="text-brand-blue font-semibold hover:underline">Privacy Policy</Link> &amp;{' '}
+                    <Link href="/terms" className="text-brand-blue font-semibold hover:underline">Terms &amp; Conditions</Link>
+                    {' '}•{' '}
+                    <Link href="/about" className="text-brand-blue font-semibold hover:underline">About Us</Link>.
                   </p>
                 </form>
               )}

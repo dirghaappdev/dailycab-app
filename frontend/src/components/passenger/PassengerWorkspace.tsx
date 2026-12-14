@@ -287,6 +287,11 @@ export default function PassengerWorkspace({ activeTab, onTabChange }: Props) {
                       Partner Cab: <strong>{b.vendor_name}</strong> ({b.vendor_vehicle}) • {b.vendor_phone}
                     </div>
                   )}
+                  {b.admin_note && (
+                    <div className={b.status === 'rejected' ? 'p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-medium' : 'text-[11px] text-slate-600 italic'}>
+                      {b.admin_note}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -303,6 +308,11 @@ export default function PassengerWorkspace({ activeTab, onTabChange }: Props) {
                   </div>
                   <div className="text-xs text-lime-900 font-semibold">{p.source} → {p.destination} • {p.weight_label}</div>
                   <div className="text-xs text-slate-600">Probable Rate: {formatCurrency(p.probable_min)} – {formatCurrency(p.probable_max)}</div>
+                  {p.admin_note && (
+                    <div className={p.status === 'rejected' ? 'p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-medium' : 'text-[11px] text-slate-600 italic'}>
+                      {p.admin_note}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

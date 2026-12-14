@@ -22,6 +22,15 @@
     }
   };
 
+  const REJECTION_REASONS = [
+    'Passenger Not Reachable',
+    'Duplicate Booking',
+    'Travel Plan Cancelled',
+    'Seats / Cab Unavailable',
+    'Pickup Point Out of Route',
+    'Other'
+  ];
+
   const MAHARASHTRA_CITIES = [
     {
       tier: 'Tier 1 Cities',
@@ -181,6 +190,7 @@
           { id: 'Fragile', label: 'Fragile Care', multiplier: 1.3 },
           { id: 'Perishable', label: 'Perishable / Food', multiplier: 1.15 }
         ],
+        rejectionReasons: [...REJECTION_REASONS],
         // Comparison baseline for passenger savings analytics
         alternativeTravelBaselinePerTrip: 1150, // average private cab share / multi-leg bus+auto cost
         popularCities: [
@@ -310,7 +320,8 @@
       parcelCategories: 'parcel_categories',
       alternativeTravelBaselinePerTrip: 'alternative_travel_baseline_per_trip',
       popularCities: 'popular_cities',
-      routePoints: 'route_points'
+      routePoints: 'route_points',
+      rejectionReasons: 'rejection_reasons'
     }
   };
 
@@ -562,7 +573,12 @@
       const cfgRow = { id: 1, ...mapToDb(nextState.backendConfig || {}, SB_FIELD_MAPS.backendConfig) };
       const cfgSerialized = JSON.stringify(cfgRow);
       if (replaceAll || cloudSnapshot.backendConfig !== cfgSerialized) {
-        const { error } = await supabaseClient.from('backend_config').upsert(cfgRow);
+        let { error } = await supabaseClient.from('backend_config').upsert(cfgRow);
+        if (error && String(error.message || '').includes('rejection_reasons')) {
+          const fallbackCfgRow = { ...cfgRow };
+          delete fallbackCfgRow.rejection_reasons;
+          ({ error } = await supabaseClient.from('backend_config').upsert(fallbackCfgRow));
+        }
         if (error) throw error;
         cloudSnapshot.backendConfig = cfgSerialized;
       }
@@ -596,12 +612,19 @@
 
       const nextState = createSeedState();
       const seedRoutePoints = nextState.backendConfig.routePoints;
+      const seedRejectionReasons = nextState.backendConfig.rejectionReasons;
       nextState.users = [];
       nextState.rides = (ridesRes.data || []).map(r => mapFromDb(r, SB_FIELD_MAPS.rides));
       nextState.seatBookings = (seatRes.data || []).map(b => mapFromDb(b, SB_FIELD_MAPS.seatBookings));
       nextState.parcelBookings = (parcelRes.data || []).map(p => mapFromDb(p, SB_FIELD_MAPS.parcelBookings));
       if (cfgRes.data) {
-        nextState.backendConfig = mapFromDb(cfgRes.data, SB_FIELD_MAPS.backendConfig);
+        nextState.backendConfig = {
+          ...nextState.backendConfig,
+          ...mapFromDb(cfgRes.data, SB_FIELD_MAPS.backendConfig)
+        };
+      }
+      if (!Array.isArray(nextState.backendConfig.rejectionReasons) || nextState.backendConfig.rejectionReasons.length === 0) {
+        nextState.backendConfig.rejectionReasons = seedRejectionReasons;
       }
       if (!nextState.backendConfig.routePoints || Object.keys(nextState.backendConfig.routePoints).length === 0) {
         const grouped = {};
@@ -1488,6 +1511,7 @@
   window.DailyCabStore = {
     APP_META,
     MAHARASHTRA_CITIES,
+    REJECTION_REASONS,
     getOffsetDate,
     loadState,
     saveState,

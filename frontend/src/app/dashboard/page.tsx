@@ -123,10 +123,12 @@ export default function DashboardPage() {
 
               <div className="pt-4 border-t border-blue-100 text-[11px] text-slate-500 space-y-1.5">
                 <div>Version <span className="font-mono text-brand-blue font-bold">v2.0.0</span></div>
-                <div className="flex gap-2 font-semibold text-brand-blue">
-                  <Link href="/policies/privacy" className="hover:underline">Privacy</Link>
+                <div className="flex flex-wrap gap-2 font-semibold text-brand-blue">
+                  <Link href="/privacy-policy" className="hover:underline">Privacy</Link>
                   <span className="text-slate-300">•</span>
-                  <Link href="/policies/about" className="hover:underline">About</Link>
+                  <Link href="/about" className="hover:underline">About</Link>
+                  <span className="text-slate-300">•</span>
+                  <Link href="/terms" className="hover:underline">Terms</Link>
                 </div>
               </div>
             </aside>

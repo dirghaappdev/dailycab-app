@@ -146,10 +146,10 @@ export const api = {
   listParcels: (token: string) => request<ParcelBooking[]>('/parcels', {}, token),
   createParcel: (token: string, payload: Record<string, unknown>) =>
     request<ParcelBooking>('/parcels', { method: 'POST', body: JSON.stringify(payload) }, token),
-  updateParcelStatus: (token: string, parcelId: string, status: string, final_amount?: number) =>
+  updateParcelStatus: (token: string, parcelId: string, status: string, final_amount?: number, admin_note?: string) =>
     request<ParcelBooking>(
       `/parcels/${parcelId}/status`,
-      { method: 'PATCH', body: JSON.stringify({ status, final_amount }) },
+      { method: 'PATCH', body: JSON.stringify({ status, final_amount, admin_note }) },
       token
     ),
 
