@@ -6,12 +6,13 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_role
-from app.core.security import get_password_hash
+from app.core.security import get_password_hash, verify_password
 from app.db.database import get_db
 from app.db.models import User
 from app.schemas.schemas import (
     AdminCreateUserRequest,
     AssignUserRoleRequest,
+    ChangePinRequest,
     ResetUserPinRequest,
     UpdateProfileRequest,
     UserOut,
@@ -48,6 +49,29 @@ def update_my_profile(
     db.commit()
     db.refresh(current_user)
     return UserOut.model_validate(current_user)
+
+
+@router.patch("/me/pin")
+def change_my_pin(
+    payload: ChangePinRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if payload.current_pin == payload.new_pin:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New 6-digit PIN must be different from your current PIN.",
+        )
+    if not verify_password(payload.current_pin, current_user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current 6-digit PIN is incorrect.",
+        )
+    current_user.password_hash = get_password_hash(payload.new_pin)
+    current_user.failed_login_attempts = 0
+    current_user.locked_until = None
+    db.commit()
+    return {"ok": True}
 
 
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)

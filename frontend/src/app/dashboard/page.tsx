@@ -106,13 +106,6 @@ export default function DashboardPage() {
             >
               Settings
             </button>
-            <button
-              type="button"
-              onClick={logout}
-              className="px-3 py-1.5 rounded-xl bg-emerald-500 text-xs font-black text-white"
-            >
-              Sign Out
-            </button>
           </div>
         </header>
 
@@ -163,9 +156,11 @@ export default function DashboardPage() {
           </main>
         </div>
 
-        {/* Mobile Bottom Tab Bar */}
+        {/* Mobile Bottom Tab Bar (Settings lives in Top App Bar) */}
         <nav className={`${mobilePreview ? 'flex' : 'md:hidden flex'} sticky bottom-0 z-40 bg-white border-t-2 border-blue-100 px-2 py-2 justify-around`}>
-          {navItems.map((item) => (
+          {navItems
+            .filter((item) => item.id !== 'settings')
+            .map((item) => (
             <button
               key={item.id}
               type="button"

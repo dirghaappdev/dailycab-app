@@ -790,6 +790,49 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.dailycab_change_my_pin(
+  p_user_id TEXT,
+  p_current_pin TEXT,
+  p_new_pin TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v_user public.users;
+BEGIN
+  IF COALESCE(p_current_pin, '') !~ '^\d{6}$' OR COALESCE(p_new_pin, '') !~ '^\d{6}$' THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Both current and new PINs must be 6 numeric digits.');
+  END IF;
+
+  IF p_current_pin = p_new_pin THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'New 6-digit PIN must be different from your current PIN.');
+  END IF;
+
+  SELECT * INTO v_user FROM public.users WHERE id = p_user_id AND is_active = TRUE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'User not found.');
+  END IF;
+
+  IF v_user.password_hash <> crypt(p_current_pin, v_user.password_hash) THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Current 6-digit PIN is incorrect.');
+  END IF;
+
+  UPDATE public.users
+  SET password_hash = crypt(p_new_pin, gen_salt('bf')),
+      failed_login_attempts = 0,
+      locked_until = NULL
+  WHERE id = p_user_id;
+
+  RETURN jsonb_build_object('ok', true);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.dailycab_change_my_pin(TEXT, TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.dailycab_change_my_pin(TEXT, TEXT, TEXT) TO anon, authenticated, service_role;
+
 -- Enable Realtime publication for live UI updates across devices
 DO $$
 BEGIN

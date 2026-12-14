@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { api, ApiError } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
+import PinOtpInput from '@/components/PinOtpInput';
 
 export default function SettingsPanel() {
   const { user, token, refreshUser, logout } = useAuth();
@@ -14,9 +15,29 @@ export default function SettingsPanel() {
   const [vehicleName, setVehicleName] = useState(user?.vehicle_name || '');
   const [vehicleNumber, setVehicleNumber] = useState(user?.vehicle_number || '');
   const [message, setMessage] = useState('');
+  const [currentPin, setCurrentPin] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const [pinMsg, setPinMsg] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   if (!user || !token) return null;
+
+  const handleChangePin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPinMsg('');
+    if (!/^\d{6}$/.test(currentPin) || !/^\d{6}$/.test(newPin)) {
+      setPinMsg('Both current and new PINs must be 6 numeric digits.');
+      return;
+    }
+    try {
+      await api.changePin(token, currentPin, newPin);
+      setCurrentPin('');
+      setNewPin('');
+      setPinMsg('6-digit PIN updated successfully.');
+    } catch (err) {
+      setPinMsg(err instanceof ApiError ? err.message : 'Failed to update PIN.');
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -93,6 +114,66 @@ export default function SettingsPanel() {
         </button>
       </form>
 
+      <div className="futuristic-card rounded-3xl p-6 space-y-5">
+        <h2 className="font-bold text-lg text-brand-blueDeep">Account</h2>
+
+        <form onSubmit={handleChangePin} className="space-y-3.5 pb-4 border-b border-blue-100">
+          <div className="text-xs font-bold uppercase tracking-wider text-slate-600">Change 6-Digit PIN</div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Current 6-Digit PIN</label>
+              <PinOtpInput value={currentPin} onChange={setCurrentPin} compact ariaLabelPrefix="Current PIN digit" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">New 6-Digit PIN</label>
+              <PinOtpInput value={newPin} onChange={setNewPin} compact ariaLabelPrefix="New PIN digit" />
+            </div>
+          </div>
+          {pinMsg && <div className="text-xs font-semibold text-brand-blue">{pinMsg}</div>}
+          <button type="submit" className="px-5 py-2.5 rounded-xl bg-brand-blue hover:bg-brand-blueDark text-white font-bold text-xs uppercase tracking-wider">
+            Update PIN
+          </button>
+        </form>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-blue-100">
+          <div>
+            <h3 className="font-bold text-sm text-brand-blueDeep">Sign Out</h3>
+            <p className="text-xs text-slate-500">Sign out of your DailyCab session on this device.</p>
+          </div>
+          <button
+            type="button"
+            onClick={logout}
+            className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-blue-50 border border-slate-200 text-brand-blueDeep font-bold text-xs uppercase tracking-wider"
+          >
+            Logout
+          </button>
+        </div>
+
+        {user.role !== 'superadmin' ? (
+          <div className="rounded-2xl p-4 bg-rose-50 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h3 className="font-bold text-sm text-rose-800">Delete Account</h3>
+              <p className="text-xs text-rose-700/80">Permanently delete your account from PostgreSQL.</p>
+            </div>
+            {!confirmDelete ? (
+              <button type="button" onClick={() => setConfirmDelete(true)}
+                className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs uppercase">
+                Delete Account
+              </button>
+            ) : (
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={() => setConfirmDelete(false)} className="px-3 py-2 rounded-xl bg-blue-50 text-brand-blue text-xs font-bold">Cancel</button>
+                <button type="button" onClick={handleDelete} className="px-4 py-2 rounded-xl bg-rose-600 text-xs font-bold text-white">Confirm Delete</button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="rounded-2xl p-4 bg-blue-50 border border-blue-200 text-xs text-brand-blueDeep">
+            <strong>Super Admin Protection:</strong> The primary Super Admin account cannot be self-deleted.
+          </div>
+        )}
+      </div>
+
       <div className="glass-panel-dark rounded-3xl p-6 space-y-3">
         <h2 className="font-bold text-lg text-brand-blueDeep">Policies &amp; Version</h2>
         <div className="divide-y divide-blue-100 text-sm">
@@ -113,24 +194,6 @@ export default function SettingsPanel() {
             <span className="font-mono font-bold text-brand-blue">v2.0.0 (Build 2026.12.01)</span>
           </div>
         </div>
-      </div>
-
-      <div className="rounded-3xl p-5 bg-rose-50 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h3 className="font-bold text-base text-rose-800">Delete Profile</h3>
-          <p className="text-xs text-rose-700/80">Permanently delete your account from PostgreSQL.</p>
-        </div>
-        {!confirmDelete ? (
-          <button type="button" onClick={() => setConfirmDelete(true)}
-            className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs uppercase">
-            Delete Profile
-          </button>
-        ) : (
-          <div className="flex items-center gap-2">
-            <button type="button" onClick={() => setConfirmDelete(false)} className="px-3 py-2 rounded-xl bg-blue-50 text-brand-blue text-xs font-bold">Cancel</button>
-            <button type="button" onClick={handleDelete} className="px-4 py-2 rounded-xl bg-rose-600 text-xs font-bold text-white">Confirm Delete</button>
-          </div>
-        )}
       </div>
     </div>
   );

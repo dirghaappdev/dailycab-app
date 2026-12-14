@@ -1173,6 +1173,34 @@
     return { ok: true, state: currentState };
   }
 
+  async function changeMyPin(userId, currentPin, newPin) {
+    if (!/^\d{6}$/.test(String(currentPin || '')) || !/^\d{6}$/.test(String(newPin || ''))) {
+      return { ok: false, error: 'Both current and new PINs must be 6 numeric digits.' };
+    }
+    if (currentPin === newPin) {
+      return { ok: false, error: 'New 6-digit PIN must be different from your current PIN.' };
+    }
+    if (supabaseClient) {
+      const { data, error } = await supabaseClient.rpc('dailycab_change_my_pin', {
+        p_user_id: userId,
+        p_current_pin: currentPin,
+        p_new_pin: newPin
+      });
+      if (error) return { ok: false, error: error.message };
+      return data || { ok: false, error: 'Unable to update PIN.' };
+    }
+
+    const currentState = loadState();
+    const user = (currentState.users || []).find(u => u.id === userId);
+    if (!user) return { ok: false, error: 'User not found.' };
+    if (user.password !== currentPin) return { ok: false, error: 'Current 6-digit PIN is incorrect.' };
+    user.password = newPin;
+    user.failedLoginAttempts = 0;
+    user.lockedUntil = null;
+    saveState(currentState);
+    return { ok: true, state: currentState };
+  }
+
   async function flushPendingPushNotifications(notificationId = null) {
     const { config } = getSupabaseConfig();
     if (!config || !config.url || !config.anonKey) return { ok: false };
@@ -1358,6 +1386,7 @@
     superAdminDeleteUser,
     updateMyProfile,
     deleteMyProfile,
+    changeMyPin,
     registerPushToken,
     unregisterPushToken,
     listNotifications,

@@ -84,6 +84,8 @@ export const api = {
   getMe: (token: string) => request<User>('/users/me', {}, token),
   updateMe: (token: string, payload: Partial<User>) =>
     request<User>('/users/me', { method: 'PATCH', body: JSON.stringify(payload) }, token),
+  changePin: (token: string, current_pin: string, new_pin: string) =>
+    request<{ ok: boolean }>('/users/me/pin', { method: 'PATCH', body: JSON.stringify({ current_pin, new_pin }) }, token),
   deleteMe: (token: string) => request<void>('/users/me', { method: 'DELETE' }, token),
   listVendors: (token: string) => request<User[]>('/users/vendors', {}, token),
   listUsers: (token: string, role?: string) =>

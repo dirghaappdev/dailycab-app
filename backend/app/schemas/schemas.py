@@ -52,6 +52,11 @@ class ResetUserPinRequest(BaseModel):
     new_pin: str = Field(pattern=r"^\d{6}$", description="New 6-digit numeric PIN")
 
 
+class ChangePinRequest(BaseModel):
+    current_pin: str = Field(pattern=r"^\d{6}$", description="Current 6-digit numeric PIN")
+    new_pin: str = Field(pattern=r"^\d{6}$", description="New 6-digit numeric PIN")
+
+
 class LoginRequest(BaseModel):
     # Strictly NO role dropdown / role parameter on login!
     identifier: str = Field(min_length=3, max_length=160, description="Phone number or email")

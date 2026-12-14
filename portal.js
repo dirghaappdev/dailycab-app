@@ -729,9 +729,10 @@
       `;
     }).join('');
 
-    // Mobile Bottom Navigation
+    // Mobile Bottom Navigation (Settings lives in Top App Bar gear icon, not bottom bar)
     const mobileNav = document.getElementById('mobile-bottom-nav');
-    mobileNav.innerHTML = navItems.map(item => {
+    const bottomNavItems = navItems.filter(item => item.id !== 'settings');
+    mobileNav.innerHTML = bottomNavItems.map(item => {
       const isActive = item.id === activeTab;
       const pendingBadge = getNavBadgeCount(user, item.id);
       return `
@@ -2858,6 +2859,62 @@
           </button>
         </form>
 
+        <!-- Account Security & Session (Change PIN, Logout, Delete Account) -->
+        <div class="futuristic-card rounded-3xl p-5 sm:p-6 space-y-5">
+          <h2 class="font-display font-bold text-lg text-brand-blueDeep flex items-center gap-2">
+            <i class="fa-solid fa-user-shield text-brand-blue"></i> Account
+          </h2>
+
+          <!-- Change 6-Digit PIN -->
+          <form onsubmit="handleChangeMyPin(event)" class="space-y-3.5 pb-4 border-b border-blue-100">
+            <div class="text-xs font-bold uppercase tracking-wider text-slate-600">Change 6-Digit PIN</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Current 6-Digit PIN</label>
+                <div data-otp-pin="set-current-pin" data-otp-size="compact"></div>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1.5">New 6-Digit PIN</label>
+                <div data-otp-pin="set-new-pin" data-otp-size="compact"></div>
+              </div>
+            </div>
+            <div id="set-pin-error" class="hidden p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium"></div>
+            <button type="submit" class="px-5 py-2.5 rounded-xl bg-brand-blue hover:bg-brand-blueDark text-white font-bold text-xs uppercase tracking-wider transition">
+              Update PIN
+            </button>
+          </form>
+
+          <!-- Logout -->
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-blue-100">
+            <div>
+              <h3 class="font-display font-bold text-sm text-brand-blueDeep">Sign Out</h3>
+              <p class="text-xs text-slate-500">Sign out of your DailyCab session on this device.</p>
+            </div>
+            <button type="button" onclick="handleLogout()"
+              class="shrink-0 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-brand-blueDeep font-bold text-xs uppercase tracking-wider transition inline-flex items-center justify-center gap-1.5">
+              <i class="fa-solid fa-right-from-bracket"></i>Logout
+            </button>
+          </div>
+
+          <!-- Delete Account -->
+          ${user.role !== 'superadmin' ? `
+            <div class="rounded-2xl p-4 bg-rose-50 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h3 class="font-display font-bold text-sm text-rose-800">Delete Account</h3>
+                <p class="text-xs text-rose-700/80">Permanently remove your DailyCab account and profile data.</p>
+              </div>
+              <button type="button" onclick="openDeleteProfileModal()"
+                class="shrink-0 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs uppercase tracking-wider transition">
+                <i class="fa-solid fa-user-xmark mr-1.5"></i>Delete Account
+              </button>
+            </div>
+          ` : `
+            <div class="rounded-2xl p-4 bg-blue-50 border border-blue-200 text-xs text-brand-blueDeep">
+              <strong>Super Admin Protection:</strong> The primary Super Admin account cannot be self-deleted.
+            </div>
+          `}
+        </div>
+
         <!-- Policies & App Version -->
         <div class="glass-panel-dark rounded-3xl p-5 sm:p-6 space-y-4">
           <h2 class="font-display font-bold text-lg text-brand-blueDeep flex items-center gap-2">
@@ -2882,27 +2939,50 @@
             </div>
           </div>
         </div>
-
-        <!-- Delete Profile (Danger Zone) -->
-        ${user.role !== 'superadmin' ? `
-          <div class="rounded-3xl p-5 bg-rose-50 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h3 class="font-display font-bold text-base text-rose-800">Delete Profile</h3>
-              <p class="text-xs text-rose-700/80">Permanently remove your DailyCab account and profile data from this device.</p>
-            </div>
-            <button type="button" onclick="openDeleteProfileModal()"
-              class="shrink-0 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs uppercase tracking-wider transition">
-              <i class="fa-solid fa-user-xmark mr-1.5"></i>Delete Profile
-            </button>
-          </div>
-        ` : `
-          <div class="rounded-3xl p-5 bg-blue-50 border border-blue-200 text-xs text-brand-blueDeep">
-            <strong>Super Admin Protection:</strong> The primary Super Admin account cannot be self-deleted.
-          </div>
-        `}
       </div>
     `;
   }
+
+  window.handleChangeMyPin = async function (e) {
+    e.preventDefault();
+    const user = getCurrentUser();
+    if (!user || !Store.changeMyPin) return;
+    const currentPin = (document.getElementById('set-current-pin')?.value || '').trim();
+    const newPin = (document.getElementById('set-new-pin')?.value || '').trim();
+    const errEl = document.getElementById('set-pin-error');
+
+    if (!/^\d{6}$/.test(currentPin)) {
+      if (errEl) {
+        errEl.textContent = 'Please enter all 6 digits of your current PIN.';
+        errEl.classList.remove('hidden');
+      }
+      focusIncompletePinOtp('set-current-pin');
+      return;
+    }
+    if (!/^\d{6}$/.test(newPin)) {
+      if (errEl) {
+        errEl.textContent = 'Please enter all 6 digits for your new PIN.';
+        errEl.classList.remove('hidden');
+      }
+      focusIncompletePinOtp('set-new-pin');
+      return;
+    }
+    if (errEl) errEl.classList.add('hidden');
+
+    const res = await Store.changeMyPin(user.id, currentPin, newPin);
+    if (!res || !res.ok) {
+      if (errEl) {
+        errEl.textContent = (res && res.error) || 'Failed to update PIN.';
+        errEl.classList.remove('hidden');
+      }
+      return;
+    }
+
+    if (res.state) state = res.state;
+    setPinOtpValue('set-current-pin', '');
+    setPinOtpValue('set-new-pin', '');
+    showToast('6-digit PIN updated successfully!', 'success');
+  };
 
   window.handleSaveProfile = async function (e) {
     e.preventDefault();
