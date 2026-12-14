@@ -801,3 +801,417 @@ END $$;
 
 -- Seed Super Admin + Default Config right away
 SELECT public.dailycab_seed_defaults();
+
+-- ============================================================================
+-- 8. Mobile & In-App Push Notifications (FCM HTTP v1 + Expo + Native Bridge)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.device_push_tokens (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  token TEXT NOT NULL,
+  platform TEXT NOT NULL CHECK (platform IN ('android', 'ios', 'expo', 'web')),
+  provider TEXT NOT NULL CHECK (provider IN ('fcm', 'expo', 'webpush')),
+  device_label TEXT NOT NULL DEFAULT '',
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (user_id, token)
+);
+
+CREATE INDEX IF NOT EXISTS idx_dc_push_tokens_user_active
+  ON public.device_push_tokens (user_id, is_active);
+
+CREATE TABLE IF NOT EXISTS public.notifications (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  event_type TEXT NOT NULL DEFAULT 'general',
+  reference_id TEXT,
+  data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  is_read BOOLEAN NOT NULL DEFAULT FALSE,
+  push_status TEXT NOT NULL DEFAULT 'pending',
+  push_error TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_dc_notifications_user_created
+  ON public.notifications (user_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_dc_notifications_pending
+  ON public.notifications (push_status, created_at)
+  WHERE push_status = 'pending';
+
+REVOKE ALL ON TABLE public.device_push_tokens FROM anon, authenticated;
+REVOKE ALL ON TABLE public.notifications FROM anon, authenticated;
+
+ALTER TABLE public.device_push_tokens ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS dc_push_tokens_deny_all ON public.device_push_tokens;
+CREATE POLICY dc_push_tokens_deny_all ON public.device_push_tokens FOR ALL TO anon, authenticated USING (false) WITH CHECK (false);
+
+DROP POLICY IF EXISTS dc_notifications_deny_all ON public.notifications;
+CREATE POLICY dc_notifications_deny_all ON public.notifications FOR ALL TO anon, authenticated USING (false) WITH CHECK (false);
+
+CREATE OR REPLACE FUNCTION public._dc_enqueue_notification(
+  p_user_id TEXT,
+  p_title TEXT,
+  p_body TEXT,
+  p_event_type TEXT,
+  p_reference_id TEXT DEFAULT NULL,
+  p_data JSONB DEFAULT '{}'::jsonb
+)
+RETURNS TEXT
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v_id TEXT;
+BEGIN
+  IF p_user_id IS NULL OR NOT EXISTS (SELECT 1 FROM public.users WHERE id = p_user_id AND is_active = TRUE) THEN
+    RETURN NULL;
+  END IF;
+
+  v_id := 'ntf-' || to_char(clock_timestamp(), 'YYYYMMDDHH24MISS') || '-' || substr(encode(gen_random_bytes(4), 'hex'), 1, 8);
+  INSERT INTO public.notifications (id, user_id, title, body, event_type, reference_id, data, is_read, push_status)
+  VALUES (v_id, p_user_id, trim(p_title), trim(p_body), COALESCE(p_event_type, 'general'), p_reference_id, COALESCE(p_data, '{}'::jsonb), FALSE, 'pending');
+
+  RETURN v_id;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public._dc_enqueue_notification(TEXT, TEXT, TEXT, TEXT, TEXT, JSONB) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._dc_enqueue_notification(TEXT, TEXT, TEXT, TEXT, TEXT, JSONB) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.dailycab_register_push_token(
+  p_user_id TEXT,
+  p_token TEXT,
+  p_platform TEXT DEFAULT 'android',
+  p_provider TEXT DEFAULT 'fcm',
+  p_device_label TEXT DEFAULT ''
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v_token TEXT;
+  v_platform TEXT;
+  v_provider TEXT;
+  v_id TEXT;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.users WHERE id = p_user_id AND is_active = TRUE) THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Active user not found.');
+  END IF;
+
+  v_token := trim(COALESCE(p_token, ''));
+  IF length(v_token) < 10 THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Invalid push device token.');
+  END IF;
+
+  v_platform := lower(trim(COALESCE(p_platform, 'android')));
+  IF v_platform NOT IN ('android', 'ios', 'expo', 'web') THEN
+    v_platform := 'android';
+  END IF;
+
+  IF v_token LIKE 'ExponentPushToken[%' OR v_token LIKE 'ExpoPushToken[%' THEN
+    v_provider := 'expo';
+  ELSE
+    v_provider := lower(trim(COALESCE(p_provider, 'fcm')));
+    IF v_provider NOT IN ('fcm', 'expo', 'webpush') THEN
+      v_provider := 'fcm';
+    END IF;
+  END IF;
+
+  v_id := 'ptk-' || substr(encode(gen_random_bytes(6), 'hex'), 1, 12);
+
+  INSERT INTO public.device_push_tokens (id, user_id, token, platform, provider, device_label, is_active, updated_at)
+  VALUES (v_id, p_user_id, v_token, v_platform, v_provider, COALESCE(trim(p_device_label), ''), TRUE, NOW())
+  ON CONFLICT (user_id, token) DO UPDATE SET
+    platform = EXCLUDED.platform,
+    provider = EXCLUDED.provider,
+    device_label = CASE WHEN EXCLUDED.device_label <> '' THEN EXCLUDED.device_label ELSE public.device_push_tokens.device_label END,
+    is_active = TRUE,
+    updated_at = NOW();
+
+  RETURN jsonb_build_object('ok', true, 'platform', v_platform, 'provider', v_provider);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.dailycab_register_push_token(TEXT, TEXT, TEXT, TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.dailycab_register_push_token(TEXT, TEXT, TEXT, TEXT, TEXT) TO anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.dailycab_unregister_push_token(p_user_id TEXT, p_token TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+BEGIN
+  UPDATE public.device_push_tokens
+  SET is_active = FALSE, updated_at = NOW()
+  WHERE user_id = p_user_id AND token = trim(COALESCE(p_token, ''));
+  RETURN jsonb_build_object('ok', true);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.dailycab_unregister_push_token(TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.dailycab_unregister_push_token(TEXT, TEXT) TO anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.dailycab_list_notifications(p_user_id TEXT, p_limit INTEGER DEFAULT 30)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v_limit INTEGER;
+  v_unread INTEGER;
+  v_items JSONB;
+  v_devices JSONB;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.users WHERE id = p_user_id AND is_active = TRUE) THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'User not found.');
+  END IF;
+
+  v_limit := LEAST(GREATEST(COALESCE(p_limit, 30), 1), 100);
+
+  SELECT COUNT(*)::INTEGER INTO v_unread
+  FROM public.notifications
+  WHERE user_id = p_user_id AND is_read = FALSE;
+
+  SELECT COALESCE(jsonb_agg(row_to_json(t)), '[]'::jsonb) INTO v_items
+  FROM (
+    SELECT
+      id,
+      title,
+      body,
+      event_type AS "eventType",
+      reference_id AS "referenceId",
+      data,
+      is_read AS "isRead",
+      push_status AS "pushStatus",
+      created_at AS "createdAt"
+    FROM public.notifications
+    WHERE user_id = p_user_id
+    ORDER BY created_at DESC
+    LIMIT v_limit
+  ) t;
+
+  SELECT COALESCE(jsonb_agg(row_to_json(d)), '[]'::jsonb) INTO v_devices
+  FROM (
+    SELECT
+      id,
+      platform,
+      provider,
+      device_label AS "deviceLabel",
+      updated_at AS "updatedAt"
+    FROM public.device_push_tokens
+    WHERE user_id = p_user_id AND is_active = TRUE
+    ORDER BY updated_at DESC
+  ) d;
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'unreadCount', COALESCE(v_unread, 0),
+    'notifications', COALESCE(v_items, '[]'::jsonb),
+    'devices', COALESCE(v_devices, '[]'::jsonb)
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.dailycab_list_notifications(TEXT, INTEGER) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.dailycab_list_notifications(TEXT, INTEGER) TO anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.dailycab_mark_notifications_read(p_user_id TEXT, p_notification_id TEXT DEFAULT NULL)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+BEGIN
+  IF p_notification_id IS NULL OR trim(p_notification_id) = '' THEN
+    UPDATE public.notifications SET is_read = TRUE WHERE user_id = p_user_id AND is_read = FALSE;
+  ELSE
+    UPDATE public.notifications SET is_read = TRUE WHERE user_id = p_user_id AND id = p_notification_id;
+  END IF;
+  RETURN jsonb_build_object('ok', true);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.dailycab_mark_notifications_read(TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.dailycab_mark_notifications_read(TEXT, TEXT) TO anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.dailycab_send_test_notification(p_user_id TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v_id TEXT;
+BEGIN
+  v_id := public._dc_enqueue_notification(
+    p_user_id,
+    'DailyCab Push Connected',
+    'Your DailyCab account is ready to receive instant ride & parcel alerts on mobile.',
+    'test_push',
+    NULL,
+    jsonb_build_object('source', 'test_push')
+  );
+  IF v_id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Active user not found.');
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'notificationId', v_id);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.dailycab_send_test_notification(TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.dailycab_send_test_notification(TEXT) TO anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public._dc_trg_seat_booking_notify()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v_admin_id TEXT;
+  v_title TEXT;
+  v_body TEXT;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    FOR v_admin_id IN SELECT id FROM public.users WHERE role IN ('superadmin', 'admin') AND is_active = TRUE LOOP
+      PERFORM public._dc_enqueue_notification(
+        v_admin_id,
+        'New Seat Booking Request',
+        format('%s requested %s seat(s) (%s to %s).', NEW.passenger_name, NEW.seats, COALESCE(NULLIF(NEW.pickup_point, ''), 'Pickup'), COALESCE(NULLIF(NEW.drop_point, ''), 'Drop')),
+        'seat_booking_created',
+        NEW.id,
+        jsonb_build_object('bookingId', NEW.id, 'rideId', NEW.ride_id, 'status', NEW.status)
+      );
+    END LOOP;
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.status IS DISTINCT FROM OLD.status THEN
+      IF NEW.status = 'approved' THEN
+        v_title := 'Seat Booking Approved';
+        v_body := format('Your %s seat(s) (%s to %s) are confirmed!', NEW.seats, NEW.pickup_point, NEW.drop_point);
+      ELSIF NEW.status = 'shared_vendor' THEN
+        v_title := 'Partner Cab Assigned';
+        v_body := format('A verified DailyCab partner cab has been assigned for your %s seat(s).', NEW.seats);
+      ELSIF NEW.status = 'rejected' THEN
+        v_title := 'Seat Booking Update';
+        v_body := format('Your seat request (%s to %s) was not confirmed.', NEW.pickup_point, NEW.drop_point);
+      ELSIF NEW.status = 'completed' THEN
+        v_title := 'Trip Completed';
+        v_body := 'Thank you for travelling with DailyCab!';
+      ELSE
+        v_title := 'Booking Status Updated';
+        v_body := format('Your seat booking status is now %s.', NEW.status);
+      END IF;
+
+      PERFORM public._dc_enqueue_notification(
+        NEW.passenger_id,
+        v_title,
+        v_body,
+        'seat_booking_updated',
+        NEW.id,
+        jsonb_build_object('bookingId', NEW.id, 'rideId', NEW.ride_id, 'status', NEW.status)
+      );
+    END IF;
+
+    IF NEW.vendor_id IS NOT NULL AND NEW.vendor_id IS DISTINCT FROM OLD.vendor_id THEN
+      PERFORM public._dc_enqueue_notification(
+        NEW.vendor_id,
+        'New Shared Ride Assigned',
+        format('%s (%s seat(s), %s to %s) assigned to your vehicle.', NEW.passenger_name, NEW.seats, NEW.pickup_point, NEW.drop_point),
+        'seat_shared_vendor',
+        NEW.id,
+        jsonb_build_object('bookingId', NEW.id, 'rideId', NEW.ride_id)
+      );
+    END IF;
+
+    IF NEW.vendor_status IS NOT NULL AND NEW.vendor_status IS DISTINCT FROM OLD.vendor_status THEN
+      FOR v_admin_id IN SELECT id FROM public.users WHERE role IN ('superadmin', 'admin') AND is_active = TRUE LOOP
+        PERFORM public._dc_enqueue_notification(
+          v_admin_id,
+          'Vendor Ride Status Update',
+          format('Partner %s booking for %s.', NEW.vendor_status, NEW.passenger_name),
+          'vendor_status_updated',
+          NEW.id,
+          jsonb_build_object('bookingId', NEW.id, 'vendorStatus', NEW.vendor_status)
+        );
+      END LOOP;
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_dc_seat_booking_notify ON public.seat_bookings;
+CREATE TRIGGER trg_dc_seat_booking_notify
+  AFTER INSERT OR UPDATE ON public.seat_bookings
+  FOR EACH ROW EXECUTE FUNCTION public._dc_trg_seat_booking_notify();
+
+CREATE OR REPLACE FUNCTION public._dc_trg_parcel_booking_notify()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v_admin_id TEXT;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    FOR v_admin_id IN SELECT id FROM public.users WHERE role IN ('superadmin', 'admin') AND is_active = TRUE LOOP
+      PERFORM public._dc_enqueue_notification(
+        v_admin_id,
+        'New Parcel Request',
+        format('%s booked %s (%s to %s).', NEW.sender_name, NEW.parcel_type, NEW.source, NEW.destination),
+        'parcel_created',
+        NEW.id,
+        jsonb_build_object('parcelId', NEW.id, 'rideId', NEW.ride_id, 'status', NEW.status)
+      );
+    END LOOP;
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.status IS DISTINCT FROM OLD.status THEN
+      PERFORM public._dc_enqueue_notification(
+        NEW.passenger_id,
+        'Parcel Status Updated',
+        format('Your %s parcel (%s to %s) is now: %s.', NEW.parcel_type, NEW.source, NEW.destination, replace(NEW.status, '_', ' ')),
+        'parcel_updated',
+        NEW.id,
+        jsonb_build_object('parcelId', NEW.id, 'rideId', NEW.ride_id, 'status', NEW.status)
+      );
+    END IF;
+
+    IF NEW.vendor_id IS NOT NULL AND NEW.vendor_id IS DISTINCT FROM OLD.vendor_id THEN
+      PERFORM public._dc_enqueue_notification(
+        NEW.vendor_id,
+        'New Parcel Assigned',
+        format('%s (%s to %s) assigned for delivery.', NEW.parcel_type, NEW.source, NEW.destination),
+        'parcel_assigned_vendor',
+        NEW.id,
+        jsonb_build_object('parcelId', NEW.id, 'rideId', NEW.ride_id)
+      );
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_dc_parcel_booking_notify ON public.parcel_bookings;
+CREATE TRIGGER trg_dc_parcel_booking_notify
+  AFTER INSERT OR UPDATE ON public.parcel_bookings
+  FOR EACH ROW EXECUTE FUNCTION public._dc_trg_parcel_booking_notify();

@@ -592,6 +592,10 @@
     state.currentUserId = null;
     Store.saveState(state);
     resetAuthToPhone();
+    notifiedInitUserId = null;
+    seenNotificationIds.clear();
+    latestNotificationData = { unreadCount: 0, notifications: [], devices: [] };
+    updateNotificationBadge(0);
     document.body.classList.remove('mobile-preview-mode');
     showToast('Signed out cleanly.', 'info');
     renderApp();
@@ -697,6 +701,8 @@
     badgeEl.className = `text-[10px] font-black uppercase px-2 py-0.5 rounded-full shrink-0 ${rStyle.cls}`;
 
     document.getElementById('header-user-greeting').textContent = `${user.name} • ${user.phone}`;
+    detectAndRegisterMobilePushToken(user);
+    syncNotifications(false);
 
     // Sidebar Navigation
     const sidebarNav = document.getElementById('sidebar-nav');
@@ -3075,10 +3081,293 @@
     }
   }
 
+  let latestNotificationData = { unreadCount: 0, notifications: [], devices: [] };
+  let seenNotificationIds = new Set();
+  let notifiedInitUserId = null;
+  let lastSyncedNotifAt = 0;
+  let registeredPushTokenKey = '';
+  let pendingNativePushPayload = null;
+
+  function updateNotificationBadge(count) {
+    const badge = document.getElementById('header-notif-badge');
+    if (!badge) return;
+    const n = Number(count || 0);
+    if (n > 0) {
+      badge.textContent = n > 99 ? '99+' : String(n);
+      badge.classList.remove('hidden');
+    } else {
+      badge.classList.add('hidden');
+    }
+  }
+
+  function triggerNativeOrBrowserAlert(notif) {
+    if (!notif) return;
+    showToast(`${notif.title}: ${notif.body}`, 'info');
+
+    const bridges = [window.DailyCabAndroid, window.AndroidBridge];
+    for (const bridge of bridges) {
+      if (!bridge) continue;
+      try {
+        if (typeof bridge.showLocalNotification === 'function') {
+          bridge.showLocalNotification(notif.title, notif.body, JSON.stringify(notif.data || {}));
+        } else if (typeof bridge.onPushNotification === 'function') {
+          bridge.onPushNotification(notif.title, notif.body, JSON.stringify(notif.data || {}));
+        }
+      } catch (e) {}
+    }
+
+    try {
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        new Notification(notif.title, { body: notif.body });
+      }
+    } catch (e) {}
+  }
+
+  async function syncNotifications(force = false) {
+    const user = getCurrentUser();
+    if (!user || !Store.listNotifications) return;
+    const now = Date.now();
+    if (!force && now - lastSyncedNotifAt < 3000) return;
+    lastSyncedNotifAt = now;
+
+    const res = await Store.listNotifications(user.id, 30);
+    if (!res || !res.ok) return;
+
+    const list = Array.isArray(res.notifications) ? res.notifications : [];
+    const isInitialForUser = notifiedInitUserId !== user.id;
+
+    if (isInitialForUser) {
+      notifiedInitUserId = user.id;
+      seenNotificationIds = new Set(list.map(n => n.id));
+    } else {
+      list.slice().reverse().forEach(n => {
+        if (!seenNotificationIds.has(n.id)) {
+          seenNotificationIds.add(n.id);
+          if (!n.isRead) {
+            triggerNativeOrBrowserAlert(n);
+          }
+        }
+      });
+    }
+
+    latestNotificationData = {
+      unreadCount: Number(res.unreadCount || 0),
+      notifications: list,
+      devices: Array.isArray(res.devices) ? res.devices : []
+    };
+    updateNotificationBadge(latestNotificationData.unreadCount);
+  }
+
+  async function detectAndRegisterMobilePushToken(user) {
+    if (!user || !Store.registerPushToken) return;
+    let payload = pendingNativePushPayload;
+
+    if (!payload && window.__DAILYCAB_PUSH_TOKEN__) {
+      const p = window.__DAILYCAB_PUSH_TOKEN__;
+      payload = typeof p === 'string' ? { token: p, platform: 'android', provider: 'fcm' } : p;
+    }
+
+    if (!payload) {
+      const bridges = [window.DailyCabAndroid, window.AndroidBridge];
+      for (const bridge of bridges) {
+        if (!bridge) continue;
+        try {
+          if (typeof bridge.getFcmToken === 'function') {
+            const t = bridge.getFcmToken();
+            if (t) {
+              payload = { token: t, platform: 'android', provider: 'fcm', deviceLabel: 'Android App' };
+              break;
+            }
+          } else if (typeof bridge.getPushToken === 'function') {
+            const raw = bridge.getPushToken();
+            if (raw) {
+              payload = typeof raw === 'string' && raw.trim().startsWith('{')
+                ? JSON.parse(raw)
+                : { token: String(raw), platform: 'android', provider: 'fcm', deviceLabel: 'Mobile App' };
+              break;
+            }
+          }
+        } catch (e) {}
+      }
+    }
+
+    if (!payload) {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const fcm = params.get('fcm_token') || params.get('expo_token');
+        if (fcm) {
+          payload = {
+            token: fcm,
+            platform: params.get('expo_token') ? 'expo' : (params.get('platform') || 'android'),
+            provider: params.get('expo_token') ? 'expo' : 'fcm',
+            deviceLabel: params.get('device_label') || 'Mobile App'
+          };
+        }
+      } catch (e) {}
+    }
+
+    if (!payload || !payload.token) return;
+    const key = `${user.id}:${String(payload.token).trim()}`;
+    if (registeredPushTokenKey === key) return;
+
+    const res = await Store.registerPushToken(
+      user.id,
+      payload.token,
+      payload.platform || 'android',
+      payload.provider || 'fcm',
+      payload.deviceLabel || 'DailyCab Mobile App'
+    );
+    if (res && res.ok) {
+      registeredPushTokenKey = key;
+      pendingNativePushPayload = null;
+    }
+  }
+
+  window.openNotificationsModal = async function () {
+    const user = getCurrentUser();
+    if (!user) return;
+    await syncNotifications(true);
+
+    const modalRoot = document.getElementById('modal-root');
+    const modalCard = document.getElementById('modal-card');
+    modalRoot.classList.remove('hidden');
+    modalRoot.classList.add('flex');
+
+    const browserPerm = typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
+    const devices = latestNotificationData.devices || [];
+    const list = latestNotificationData.notifications || [];
+
+    modalCard.innerHTML = `
+      <div class="space-y-4">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <span class="text-[11px] font-bold uppercase tracking-wider text-brand-blue">Real-Time Alerts</span>
+            <h3 class="font-display font-bold text-xl text-brand-blueDeep">Notifications &amp; Mobile Push</h3>
+          </div>
+          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-blue-50 text-brand-blueDeep flex items-center justify-center">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+
+        <div class="p-3.5 rounded-2xl bg-blue-50/80 border border-blue-200 space-y-2.5 text-xs">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <div class="font-bold text-brand-blueDeep">Mobile App Push (FCM &amp; Expo Ready)</div>
+              <div class="text-[11px] text-slate-600 mt-0.5">
+                ${devices.length > 0
+                  ? `${devices.length} mobile device(s) linked to your account.`
+                  : 'Waiting for mobile app token via DailyCabNativeBridge or /rpc/dailycab_register_push_token.'}
+              </div>
+            </div>
+            <button type="button" onclick="handleSendTestPush()"
+              class="px-3 py-1.5 rounded-xl bg-brand-blue hover:bg-brand-blueDark text-white font-bold text-[11px] transition">
+              Send Test Alert
+            </button>
+          </div>
+
+          ${devices.length > 0 ? `
+            <div class="flex flex-wrap gap-1.5 pt-1">
+              ${devices.map(d => `
+                <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-semibold text-[10px]">
+                  <i class="fa-solid fa-mobile-screen mr-1"></i>${escapeHtml(d.deviceLabel || d.platform)} (${escapeHtml(d.provider.toUpperCase())})
+                </span>
+              `).join('')}
+            </div>
+          ` : ''}
+
+          <div class="pt-2 border-t border-blue-200 flex items-center justify-between gap-2 flex-wrap">
+            <span class="text-[11px] text-slate-600">
+              Browser Alerts:
+              <strong class="text-brand-blueDeep">${
+                browserPerm === 'granted' ? 'Enabled' : browserPerm === 'denied' ? 'Blocked in browser' : browserPerm === 'unsupported' ? 'Not supported' : 'Not enabled'
+              }</strong>
+            </span>
+            ${browserPerm === 'default' ? `
+              <button type="button" onclick="handleRequestBrowserNotifications()"
+                class="px-2.5 py-1 rounded-lg bg-white border border-blue-200 text-brand-blue font-bold text-[11px] hover:bg-blue-100">
+                Enable Browser Alerts
+              </button>
+            ` : ''}
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-bold text-brand-blueDeep">Recent Activity (${list.length})</span>
+          ${latestNotificationData.unreadCount > 0 ? `
+            <button type="button" onclick="handleMarkAllNotificationsRead()" class="text-xs font-bold text-brand-blue hover:underline">
+              Mark all read
+            </button>
+          ` : ''}
+        </div>
+
+        <div class="space-y-2 max-h-72 overflow-y-auto pr-1">
+          ${list.length === 0 ? `
+            <div class="p-6 text-center rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-500">
+              No notifications yet. You will receive instant alerts here and on mobile for ride bookings, approvals, and parcels.
+            </div>
+          ` : list.map(n => `
+            <div class="p-3 rounded-2xl border text-xs ${n.isRead ? 'bg-slate-50 border-slate-200 text-slate-600' : 'bg-emerald-50/70 border-emerald-200 text-slate-900'}">
+              <div class="flex items-start justify-between gap-2">
+                <span class="font-bold text-brand-blueDeep">${escapeHtml(n.title)}</span>
+                <span class="text-[10px] text-slate-400 shrink-0">${n.isRead ? 'Read' : 'New'}</span>
+              </div>
+              <p class="mt-1 leading-relaxed">${escapeHtml(n.body)}</p>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  };
+
+  window.handleMarkAllNotificationsRead = async function () {
+    const user = getCurrentUser();
+    if (!user || !Store.markNotificationsRead) return;
+    await Store.markNotificationsRead(user.id, null);
+    await syncNotifications(true);
+    openNotificationsModal();
+  };
+
+  window.handleRequestBrowserNotifications = async function () {
+    if (typeof Notification === 'undefined') return;
+    const perm = await Notification.requestPermission();
+    showToast(perm === 'granted' ? 'Browser notifications enabled!' : 'Browser notification permission not granted.', perm === 'granted' ? 'success' : 'info');
+    openNotificationsModal();
+  };
+
+  window.handleSendTestPush = async function () {
+    const user = getCurrentUser();
+    if (!user || !Store.sendTestPushNotification) return;
+    const res = await Store.sendTestPushNotification(user.id);
+    if (!res || !res.ok) {
+      showToast((res && res.error) || 'Could not queue test push.', 'error');
+      return;
+    }
+    showToast('Test notification queued! Opening alert preview...', 'success');
+    await syncNotifications(true);
+    openNotificationsModal();
+  };
+
   window.DailyCabNativeBridge = {
     setDeviceAccount: payload => applyAndroidDeviceAccount(payload, true),
     setDeviceEmail: (email, name) => applyAndroidDeviceAccount({ email, name }, true),
-    detectDeviceAccount: detectAndroidDeviceAccount
+    detectDeviceAccount: detectAndroidDeviceAccount,
+    registerPushToken: async (token, platform = 'android', provider = 'fcm', deviceLabel = 'DailyCab Mobile App') => {
+      pendingNativePushPayload = { token, platform, provider, deviceLabel };
+      const user = getCurrentUser();
+      if (user) {
+        await detectAndRegisterMobilePushToken(user);
+        return true;
+      }
+      return false;
+    },
+    unregisterPushToken: async (token) => {
+      const user = getCurrentUser();
+      if (user && Store.unregisterPushToken) {
+        return Store.unregisterPushToken(user.id, token);
+      }
+      return { ok: true };
+    },
+    refreshNotifications: () => syncNotifications(true)
   };
 
   function updateCloudStatusBadge(status) {
@@ -3333,6 +3622,8 @@
         const editingInsideApp = getCurrentUser() && ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeTag);
         if (!modalOpen && !editingInsideApp) {
           renderApp();
+        } else if (getCurrentUser()) {
+          syncNotifications(false);
         }
       });
     }

@@ -139,3 +139,32 @@ class BackendConfig(Base):
     alternative_travel_baseline_per_trip = Column(Integer, nullable=False, default=1150)
     app_version = Column(String(32), nullable=False, default="2.0.0")
     updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+
+class DevicePushToken(Base):
+    __tablename__ = "device_push_tokens"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token = Column(Text, nullable=False)
+    platform = Column(String(20), nullable=False, default="android")  # android | ios | expo | web
+    provider = Column(String(20), nullable=False, default="fcm")      # fcm | expo | webpush
+    device_label = Column(String(120), nullable=False, default="")
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    title = Column(String(160), nullable=False)
+    body = Column(Text, nullable=False)
+    event_type = Column(String(60), nullable=False, default="general")
+    reference_id = Column(String(64), nullable=True)
+    data = Column(JSON, nullable=False, default=dict)
+    is_read = Column(Boolean, nullable=False, default=False)
+    push_status = Column(String(20), nullable=False, default="pending")
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)

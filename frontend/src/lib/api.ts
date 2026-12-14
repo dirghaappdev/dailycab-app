@@ -164,6 +164,38 @@ export const api = {
   // Policies
   getPolicy: (slug: string) =>
     request<{ slug: string; title: string; url: string; content: string[] }>(`/policies/${slug}`),
+
+  // Push Notifications (Mobile FCM/Expo & In-App)
+  registerPushToken: (
+    token: string,
+    payload: { token: string; platform?: 'android' | 'ios' | 'expo' | 'web'; provider?: 'fcm' | 'expo' | 'webpush'; device_label?: string }
+  ) =>
+    request<{ ok: boolean; platform: string; provider: string }>(
+      '/notifications/register-token',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    ),
+  listNotifications: (token: string, limit = 30) =>
+    request<{
+      ok: boolean;
+      unreadCount: number;
+      notifications: Array<{
+        id: string;
+        title: string;
+        body: string;
+        eventType: string;
+        referenceId?: string | null;
+        isRead: boolean;
+        createdAt: string;
+      }>;
+      devices: Array<{ id: string; platform: string; provider: string; deviceLabel: string; updatedAt: string }>;
+    }>(`/notifications?limit=${limit}`, {}, token),
+  markNotificationsRead: (token: string, notification_id?: string) =>
+    request<{ ok: boolean }>(
+      '/notifications/mark-read',
+      { method: 'POST', body: JSON.stringify({ notification_id }) },
+      token
+    ),
 };
 
 export function formatCurrency(amount: number): string {

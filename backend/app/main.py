@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import analytics, auth, bookings, config, parcels, rides, users
+from app.api import analytics, auth, bookings, config, notifications, parcels, rides, users
 from app.core.config import settings
 from app.db.database import Base, SessionLocal, engine
 from app.db.seed import seed_database
@@ -41,6 +41,7 @@ app.include_router(bookings.router, prefix=settings.API_V1_PREFIX)
 app.include_router(parcels.router, prefix=settings.API_V1_PREFIX)
 app.include_router(config.router, prefix=settings.API_V1_PREFIX)
 app.include_router(analytics.router, prefix=settings.API_V1_PREFIX)
+app.include_router(notifications.router, prefix=settings.API_V1_PREFIX)
 
 
 @app.get("/health")

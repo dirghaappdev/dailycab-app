@@ -415,6 +415,7 @@
         { col: 'parcelBookings', table: 'parcel_bookings' }
       ];
 
+      let touchedBookingOrParcel = false;
       for (const entry of tableMap) {
         const nextMap = {};
         const upserts = [];
@@ -434,11 +435,18 @@
         if (upserts.length > 0) {
           const { error } = await supabaseClient.from(entry.table).upsert(upserts);
           if (error) throw error;
+          if (entry.table === 'seat_bookings' || entry.table === 'parcel_bookings') {
+            touchedBookingOrParcel = true;
+          }
         }
         if (deletedIds.length > 0) {
           const { error } = await supabaseClient.from(entry.table).delete().in('id', deletedIds);
           if (error) throw error;
         }
+      }
+
+      if (touchedBookingOrParcel) {
+        flushPendingPushNotifications().catch(() => {});
       }
 
       const cfgRow = { id: 1, ...mapToDb(nextState.backendConfig || {}, SB_FIELD_MAPS.backendConfig) };
@@ -1165,6 +1173,101 @@
     return { ok: true, state: currentState };
   }
 
+  async function flushPendingPushNotifications(notificationId = null) {
+    const { config } = getSupabaseConfig();
+    if (!config || !config.url || !config.anonKey) return { ok: false };
+    try {
+      const headers = {
+        'Content-Type': 'application/json',
+        apikey: config.anonKey
+      };
+      if (config.anonKey && !String(config.anonKey).startsWith('sb_publishable_')) {
+        headers.Authorization = `Bearer ${config.anonKey}`;
+      }
+      const res = await fetch(`${config.url}/functions/v1/send-push`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(notificationId ? { notification_id: notificationId } : { flush_pending: true, limit: 25 })
+      });
+      return await res.json().catch(() => ({ ok: res.ok }));
+    } catch (e) {
+      return { ok: false };
+    }
+  }
+
+  async function registerPushToken(userId, token, platform = 'android', provider = 'fcm', deviceLabel = '') {
+    const cleanToken = String(token || '').trim();
+    if (!userId || cleanToken.length < 10) {
+      return { ok: false, error: 'Valid user ID and device token are required.' };
+    }
+    if (supabaseClient) {
+      const { data, error } = await supabaseClient.rpc('dailycab_register_push_token', {
+        p_user_id: userId,
+        p_token: cleanToken,
+        p_platform: platform || 'android',
+        p_provider: provider || 'fcm',
+        p_device_label: deviceLabel || ''
+      });
+      if (error) return { ok: false, error: error.message };
+      return data;
+    }
+    return { ok: true, localOnly: true, platform, provider };
+  }
+
+  async function unregisterPushToken(userId, token) {
+    if (!userId || !token) return { ok: true };
+    if (supabaseClient) {
+      const { data, error } = await supabaseClient.rpc('dailycab_unregister_push_token', {
+        p_user_id: userId,
+        p_token: String(token).trim()
+      });
+      if (error) return { ok: false, error: error.message };
+      return data;
+    }
+    return { ok: true };
+  }
+
+  async function listNotifications(userId, limit = 30) {
+    if (!userId) return { ok: false, unreadCount: 0, notifications: [], devices: [] };
+    if (supabaseClient) {
+      const { data, error } = await supabaseClient.rpc('dailycab_list_notifications', {
+        p_user_id: userId,
+        p_limit: limit
+      });
+      if (error) return { ok: false, error: error.message, unreadCount: 0, notifications: [], devices: [] };
+      return data || { ok: true, unreadCount: 0, notifications: [], devices: [] };
+    }
+    return { ok: true, unreadCount: 0, notifications: [], devices: [] };
+  }
+
+  async function markNotificationsRead(userId, notificationId = null) {
+    if (!userId) return { ok: false };
+    if (supabaseClient) {
+      const { data, error } = await supabaseClient.rpc('dailycab_mark_notifications_read', {
+        p_user_id: userId,
+        p_notification_id: notificationId || null
+      });
+      if (error) return { ok: false, error: error.message };
+      return data || { ok: true };
+    }
+    return { ok: true };
+  }
+
+  async function sendTestPushNotification(userId) {
+    if (!userId) return { ok: false, error: 'Please sign in first.' };
+    if (supabaseClient) {
+      const { data, error } = await supabaseClient.rpc('dailycab_send_test_notification', {
+        p_user_id: userId
+      });
+      if (error) return { ok: false, error: error.message };
+      if (data && data.ok && data.notificationId) {
+        await flushPendingPushNotifications(data.notificationId);
+      }
+      return data;
+    }
+    return { ok: false, error: 'Connect Supabase PostgreSQL to test push delivery.' };
+  }
+
   function generateId(prefix) {
     return `${prefix}-${Math.floor(1000 + Math.random() * 9000)}`;
   }
@@ -1255,6 +1358,12 @@
     superAdminDeleteUser,
     updateMyProfile,
     deleteMyProfile,
+    registerPushToken,
+    unregisterPushToken,
+    listNotifications,
+    markNotificationsRead,
+    sendTestPushNotification,
+    flushPendingPushNotifications,
     generateId,
     getRideStats,
     calculateParcelPriceRange,
