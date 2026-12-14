@@ -268,6 +268,8 @@
       pickupPoint: 'pickup_point',
       dropPoint: 'drop_point',
       viaPoints: 'via_points',
+      pickupSpots: 'pickup_spots',
+      dropSpots: 'drop_spots',
       capacity: 'capacity',
       pricePerSeat: 'price_per_seat',
       parcelEnabled: 'parcel_enabled',
@@ -564,7 +566,16 @@
         cloudSnapshot[entry.col] = nextMap;
 
         if (upserts.length > 0) {
-          const { error } = await supabaseClient.from(entry.table).upsert(upserts);
+          let { error } = await supabaseClient.from(entry.table).upsert(upserts);
+          if (error && entry.table === 'rides' && /pickup_spots|drop_spots/.test(String(error.message || ''))) {
+            const fallbackUpserts = upserts.map(row => {
+              const copy = { ...row };
+              delete copy.pickup_spots;
+              delete copy.drop_spots;
+              return copy;
+            });
+            ({ error } = await supabaseClient.from(entry.table).upsert(fallbackUpserts));
+          }
           if (error) throw error;
           if (entry.table === 'seat_bookings' || entry.table === 'parcel_bookings') {
             touchedBookingOrParcel = true;

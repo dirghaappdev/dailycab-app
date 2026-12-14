@@ -91,6 +91,12 @@ export default function PassengerWorkspace({ activeTab, onTabChange }: Props) {
   };
 
   const getBookingPointsForRide = (ride: Ride, mode: 'pickup' | 'drop', preferred?: string) => {
+    const explicit = mode === 'pickup' ? ride.pickup_spots : ride.drop_spots;
+    if (Array.isArray(explicit) && explicit.length > 0) {
+      const list = explicit.map((s) => s.trim()).filter(Boolean);
+      if (preferred && !list.includes(preferred)) list.unshift(preferred);
+      return list;
+    }
     const primary = mode === 'pickup' ? ride.source : ride.destination;
     const pts = [...getPointsForCity(primary)];
     (ride.via_points || []).forEach((vCity) => {
@@ -108,8 +114,8 @@ export default function PassengerWorkspace({ activeTab, onTabChange }: Props) {
     setSeatStep(1);
     setSeats(1);
     setPreferredTime(ride.departure_time);
-    setPickupPoint(ride.pickup_point || getPointsForCity(ride.source)[0] || ride.source);
-    setDropPoint(ride.drop_point || getPointsForCity(ride.destination)[0] || ride.destination);
+    setPickupPoint((ride.pickup_spots && ride.pickup_spots[0]) || ride.pickup_point || getPointsForCity(ride.source)[0] || ride.source);
+    setDropPoint((ride.drop_spots && ride.drop_spots[0]) || ride.drop_point || getPointsForCity(ride.destination)[0] || ride.destination);
     setCreatedBookingId('');
   };
 

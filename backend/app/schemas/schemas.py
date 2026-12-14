@@ -107,6 +107,8 @@ class RideCreateRequest(BaseModel):
     pickup_point: str = ""
     drop_point: str = ""
     via_points: List[str] = Field(default_factory=list)
+    pickup_spots: List[str] = Field(default_factory=list)
+    drop_spots: List[str] = Field(default_factory=list)
     vehicle_name: str
     capacity: int = Field(gt=0, le=50)
     price_per_seat: int = Field(ge=50)
@@ -124,6 +126,8 @@ class RideOut(BaseModel):
     pickup_point: str = ""
     drop_point: str = ""
     via_points: List[str] = Field(default_factory=list)
+    pickup_spots: List[str] = Field(default_factory=list)
+    drop_spots: List[str] = Field(default_factory=list)
     vehicle_name: str
     capacity: int
     price_per_seat: int

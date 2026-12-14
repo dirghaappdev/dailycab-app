@@ -52,12 +52,18 @@ CREATE TABLE IF NOT EXISTS public.rides (
   pickup_point TEXT NOT NULL DEFAULT '',
   drop_point TEXT NOT NULL DEFAULT '',
   via_points JSONB NOT NULL DEFAULT '[]'::jsonb,
+  pickup_spots JSONB NOT NULL DEFAULT '[]'::jsonb,
+  drop_spots JSONB NOT NULL DEFAULT '[]'::jsonb,
   capacity INTEGER NOT NULL CHECK (capacity >= 1),
   price_per_seat INTEGER NOT NULL CHECK (price_per_seat >= 0),
   parcel_enabled BOOLEAN NOT NULL DEFAULT TRUE,
   notes TEXT NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.rides
+  ADD COLUMN IF NOT EXISTS pickup_spots JSONB NOT NULL DEFAULT '[]'::jsonb,
+  ADD COLUMN IF NOT EXISTS drop_spots JSONB NOT NULL DEFAULT '[]'::jsonb;
 
 CREATE INDEX IF NOT EXISTS idx_dc_rides_date ON public.rides (date);
 CREATE INDEX IF NOT EXISTS idx_dc_rides_admin_id ON public.rides (admin_id);

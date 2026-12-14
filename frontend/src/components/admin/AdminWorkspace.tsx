@@ -62,6 +62,11 @@ export default function AdminWorkspace({ activeTab }: Props) {
   const [dropPoint, setDropPoint] = useState('Shivajinagar Bus Stand');
   const [viaPoints, setViaPoints] = useState<string[]>([]);
   const [customViaText, setCustomViaText] = useState('');
+  const [pickupSpots, setPickupSpots] = useState<string[]>([]);
+  const [dropSpots, setDropSpots] = useState<string[]>([]);
+  const [customPickupSpot, setCustomPickupSpot] = useState('');
+  const [customDropSpot, setCustomDropSpot] = useState('');
+  const [customSpotPool, setCustomSpotPool] = useState<{ pickup: string[]; drop: string[] }>({ pickup: [], drop: [] });
   const [vehicleName, setVehicleName] = useState('Maruti Ertiga AC');
   const [capacity, setCapacity] = useState(6);
   const [pricePerSeat, setPricePerSeat] = useState(550);
@@ -142,29 +147,91 @@ export default function AdminWorkspace({ activeTab }: Props) {
   useEffect(() => {
     const pts = getPointsForCity(source);
     if (pts.length > 0 && !pts.includes(pickupPoint)) setPickupPoint(pts[0]);
+    setPickupSpots((prev) => {
+      const next = [...prev];
+      pts.forEach((p) => {
+        if (p && !next.includes(p)) next.push(p);
+      });
+      return next;
+    });
   }, [source, getPointsForCity, pickupPoint]);
 
   useEffect(() => {
     const pts = getPointsForCity(destination);
     if (pts.length > 0 && !pts.includes(dropPoint)) setDropPoint(pts[0]);
+    setDropSpots((prev) => {
+      const next = [...prev];
+      pts.forEach((p) => {
+        if (p && !next.includes(p)) next.push(p);
+      });
+      return next;
+    });
   }, [destination, getPointsForCity, dropPoint]);
+
+  const formatViaSpotLabel = (city: string, spot: string) =>
+    spot.toLowerCase().includes(city.toLowerCase()) ? spot : `${city} — ${spot}`;
+
+  const mergedViaCities = React.useMemo(() => {
+    const customList = customViaText.split(',').map((s) => s.trim()).filter(Boolean);
+    const merged = [...viaPoints];
+    customList.forEach((c) => {
+      if (!merged.some((x) => x.toLowerCase() === c.toLowerCase())) merged.push(c);
+    });
+    return merged;
+  }, [viaPoints, customViaText]);
+
+  const candidatePickupSpots = React.useMemo(() => {
+    const out: string[] = [];
+    const add = (s: string) => {
+      if (s && !out.some((x) => x.toLowerCase() === s.toLowerCase())) out.push(s);
+    };
+    getPointsForCity(source).forEach(add);
+    mergedViaCities.forEach((vc) => getPointsForCity(vc).forEach((sp) => add(formatViaSpotLabel(vc, sp))));
+    customSpotPool.pickup.forEach(add);
+    return out;
+  }, [source, mergedViaCities, customSpotPool.pickup, getPointsForCity]);
+
+  const candidateDropSpots = React.useMemo(() => {
+    const out: string[] = [];
+    const add = (s: string) => {
+      if (s && !out.some((x) => x.toLowerCase() === s.toLowerCase())) out.push(s);
+    };
+    getPointsForCity(destination).forEach(add);
+    mergedViaCities.forEach((vc) => getPointsForCity(vc).forEach((sp) => add(formatViaSpotLabel(vc, sp))));
+    customSpotPool.drop.forEach(add);
+    return out;
+  }, [destination, mergedViaCities, customSpotPool.drop, getPointsForCity]);
+
+  const toggleViaCity = (city: string) => {
+    const exists = viaPoints.includes(city);
+    if (exists) {
+      setViaPoints((prev) => prev.filter((x) => x !== city));
+      const prefix = `${city.toLowerCase()} —`;
+      setPickupSpots((prev) => prev.filter((s) => !s.toLowerCase().startsWith(prefix)));
+      setDropSpots((prev) => prev.filter((s) => !s.toLowerCase().startsWith(prefix)));
+    } else {
+      setViaPoints((prev) => [...prev, city]);
+      const extra = getPointsForCity(city).map((sp) => formatViaSpotLabel(city, sp));
+      setPickupSpots((prev) => Array.from(new Set([...prev, ...extra])));
+      setDropSpots((prev) => Array.from(new Set([...prev, ...extra])));
+    }
+  };
 
   const handleCreateRide = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) return;
-    const customList = customViaText.split(',').map((s) => s.trim()).filter(Boolean);
-    const mergedVia = [...viaPoints];
-    customList.forEach((c) => {
-      if (!mergedVia.some((x) => x.toLowerCase() === c.toLowerCase())) mergedVia.push(c);
-    });
+    const finalPickupSpots = Array.from(new Set([pickupPoint, ...pickupSpots].filter(Boolean)));
+    const finalDropSpots = Array.from(new Set([dropPoint, ...dropSpots].filter(Boolean)));
     await api.createRide(token, {
       ride_date: rideDate,
       departure_time: departureTime,
       source,
       destination,
-      pickup_point: pickupPoint,
-      drop_point: dropPoint,
-      via_points: mergedVia,
+      pickup_point: pickupPoint || finalPickupSpots[0] || '',
+      drop_point: dropPoint || finalDropSpots[0] || '',
+      via_points: mergedViaCities,
+      pickup_spots: finalPickupSpots,
+      drop_spots: finalDropSpots,
       vehicle_name: vehicleName,
       capacity,
       price_per_seat: pricePerSeat,
@@ -173,6 +240,7 @@ export default function AdminWorkspace({ activeTab }: Props) {
     });
     setViaPoints([]);
     setCustomViaText('');
+    setCustomSpotPool({ pickup: [], drop: [] });
     setToast('Ride published!');
     await loadAll();
   };
@@ -372,16 +440,11 @@ export default function AdminWorkspace({ activeTab }: Props) {
                   className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
               </div>
             </div>
-            <div className="p-3.5 rounded-2xl bg-blue-50/60 border border-blue-200 space-y-2">
+            <div className="p-3.5 rounded-2xl bg-blue-50/60 border border-blue-200 space-y-2.5">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="text-xs font-bold text-brand-blueDeep">Via Points / Route Stops (Optional)</span>
+                <span className="text-xs font-bold text-brand-blueDeep">Cities Coming on Our Way (Via Cities)</span>
                 <span className="text-[11px] font-bold text-brand-blue">
-                  {[
-                    source,
-                    ...viaPoints,
-                    ...customViaText.split(',').map((s) => s.trim()).filter(Boolean),
-                    destination,
-                  ].filter(Boolean).join(' → ')}
+                  {[source, ...mergedViaCities, destination].filter(Boolean).join(' → ')}
                 </span>
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -391,7 +454,7 @@ export default function AdminWorkspace({ activeTab }: Props) {
                     <button
                       key={city}
                       type="button"
-                      onClick={() => setViaPoints((prev) => (prev.includes(city) ? prev.filter((x) => x !== city) : [...prev, city]))}
+                      onClick={() => toggleViaCity(city)}
                       className={active
                         ? 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-brand-blue text-white border border-brand-blue'
                         : 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white text-slate-700 border border-blue-200'}
@@ -401,13 +464,114 @@ export default function AdminWorkspace({ activeTab }: Props) {
                   );
                 })}
               </div>
-              <input
-                type="text"
-                value={customViaText}
-                onChange={(e) => setCustomViaText(e.target.value)}
-                placeholder="Or add custom via stops (comma-separated, e.g. Loni, Shirur)"
-                className="w-full px-3 py-2 rounded-xl bg-white border border-blue-200 text-xs text-slate-900"
-              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <CitySelect
+                  required={false}
+                  value=""
+                  onChange={(city) => {
+                    if (city && !viaPoints.includes(city)) toggleViaCity(city);
+                  }}
+                  placeholder="+ Add Maharashtra city on the way..."
+                  className="w-full px-3 py-2 rounded-xl bg-white border border-blue-200 text-xs text-slate-900"
+                />
+                <input
+                  type="text"
+                  value={customViaText}
+                  onChange={(e) => setCustomViaText(e.target.value)}
+                  placeholder="Or custom stops (comma-separated, e.g. Loni, Shirur)"
+                  className="w-full px-3 py-2 rounded-xl bg-white border border-blue-200 text-xs text-slate-900"
+                />
+              </div>
+              {viaPoints.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {viaPoints.map((c, idx) => (
+                    <span key={c} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-brand-greenLight border border-emerald-300 text-lime-900 text-[11px] font-bold">
+                      {idx + 1}. {c}
+                      <button type="button" onClick={() => toggleViaCity(c)} className="ml-0.5 hover:text-rose-700">×</button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-blue-200 space-y-3">
+              <div>
+                <div className="text-xs font-bold text-brand-blueDeep">Pickup &amp; Drop Spots Considered for This Ride</div>
+                <p className="text-[11px] text-slate-600">Select spots from Source, Via cities, and Destination that passengers can choose when booking.</p>
+              </div>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                <div className="p-3 rounded-xl bg-white border border-blue-200 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-brand-blue">Pickup Spots ({pickupSpots.length} selected)</span>
+                    <div className="flex gap-2 text-[11px] font-bold">
+                      <button type="button" onClick={() => setPickupSpots(candidatePickupSpots)} className="text-brand-blue">All</button>
+                      <button type="button" onClick={() => setPickupSpots([])} className="text-slate-500">Clear</button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {candidatePickupSpots.map((sp) => {
+                      const active = pickupSpots.includes(sp);
+                      return (
+                        <button key={sp} type="button"
+                          onClick={() => setPickupSpots((prev) => (prev.includes(sp) ? prev.filter((x) => x !== sp) : [...prev, sp]))}
+                          className={active
+                            ? 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-brand-blue text-white border border-brand-blue'
+                            : 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-50 text-slate-600 border border-blue-200'}>
+                          {active ? '✓ ' : '+ '}{sp}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex gap-1.5">
+                    <input type="text" value={customPickupSpot} onChange={(e) => setCustomPickupSpot(e.target.value)}
+                      placeholder="Add custom pickup spot..."
+                      className="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-blue-200 text-xs text-slate-900" />
+                    <button type="button" onClick={() => {
+                      const val = customPickupSpot.trim();
+                      if (!val) return;
+                      setCustomSpotPool((p) => ({ ...p, pickup: Array.from(new Set([...p.pickup, val])) }));
+                      setPickupSpots((prev) => Array.from(new Set([...prev, val])));
+                      setCustomPickupSpot('');
+                    }} className="px-3 py-1.5 rounded-lg bg-blue-50 text-brand-blue text-xs font-bold">Add</button>
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-xl bg-white border border-blue-200 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-lime-900">Drop Spots ({dropSpots.length} selected)</span>
+                    <div className="flex gap-2 text-[11px] font-bold">
+                      <button type="button" onClick={() => setDropSpots(candidateDropSpots)} className="text-brand-blue">All</button>
+                      <button type="button" onClick={() => setDropSpots([])} className="text-slate-500">Clear</button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {candidateDropSpots.map((sp) => {
+                      const active = dropSpots.includes(sp);
+                      return (
+                        <button key={sp} type="button"
+                          onClick={() => setDropSpots((prev) => (prev.includes(sp) ? prev.filter((x) => x !== sp) : [...prev, sp]))}
+                          className={active
+                            ? 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-brand-blue text-white border border-brand-blue'
+                            : 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-50 text-slate-600 border border-blue-200'}>
+                          {active ? '✓ ' : '+ '}{sp}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex gap-1.5">
+                    <input type="text" value={customDropSpot} onChange={(e) => setCustomDropSpot(e.target.value)}
+                      placeholder="Add custom drop spot..."
+                      className="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-blue-200 text-xs text-slate-900" />
+                    <button type="button" onClick={() => {
+                      const val = customDropSpot.trim();
+                      if (!val) return;
+                      setCustomSpotPool((p) => ({ ...p, drop: Array.from(new Set([...p.drop, val])) }));
+                      setDropSpots((prev) => Array.from(new Set([...prev, val])));
+                      setCustomDropSpot('');
+                    }} className="px-3 py-1.5 rounded-lg bg-blue-50 text-brand-blue text-xs font-bold">Add</button>
+                  </div>
+                </div>
+              </div>
             </div>
             <div className="flex items-center justify-between">
               <label className="text-xs text-slate-700 flex items-center gap-2">
@@ -432,6 +596,12 @@ export default function AdminWorkspace({ activeTab }: Props) {
                     )}
                     {(r.pickup_point || r.drop_point) && (
                       <div className="text-[11px] font-semibold text-emerald-800">{r.pickup_point || r.source} → {r.drop_point || r.destination}</div>
+                    )}
+                    {r.pickup_spots && r.pickup_spots.length > 0 && (
+                      <div className="text-[11px] text-slate-600"><strong>Pickup spots ({r.pickup_spots.length}):</strong> {r.pickup_spots.join(', ')}</div>
+                    )}
+                    {r.drop_spots && r.drop_spots.length > 0 && (
+                      <div className="text-[11px] text-slate-600"><strong>Drop spots ({r.drop_spots.length}):</strong> {r.drop_spots.join(', ')}</div>
                     )}
                     <div className="text-xs text-slate-600">{r.vehicle_name} • {r.capacity} Capacity • {formatCurrency(r.price_per_seat)}/seat</div>
                   </div>

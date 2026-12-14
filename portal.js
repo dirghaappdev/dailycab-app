@@ -810,9 +810,13 @@
   // 3. PASSENGER VIEWS & FLOWS
   // =========================================================
   function getCityDatalistHtml() {
+    const known = new Set([...(state.backendConfig.popularCities || [])]);
+    (Store.MAHARASHTRA_CITIES || []).forEach(g => {
+      (g.cities || []).forEach(c => known.add(c));
+    });
     return `
       <datalist id="dailycab-cities">
-        ${state.backendConfig.popularCities.map(c => `<option value="${escapeHtml(c)}">`).join('')}
+        ${Array.from(known).map(c => `<option value="${escapeHtml(c)}">`).join('')}
       </datalist>
     `;
   }
@@ -1074,6 +1078,14 @@
   }
 
   function getBookingPointsForRide(ride, mode, preferredPoint = '') {
+    const explicitSpots = mode === 'pickup' ? ride.pickupSpots : ride.dropSpots;
+    if (Array.isArray(explicitSpots) && explicitSpots.length > 0) {
+      const list = explicitSpots.map(s => String(s || '').trim()).filter(Boolean);
+      if (preferredPoint && !list.includes(preferredPoint)) {
+        list.unshift(preferredPoint);
+      }
+      return list;
+    }
     const primaryCity = mode === 'pickup' ? ride.source : ride.destination;
     const pts = [...getRoutePointsForCity(primaryCity)];
     const via = Array.isArray(ride.viaPoints) ? ride.viaPoints : [];
@@ -1094,8 +1106,8 @@
     const ride = state.rides.find(r => r.id === rideId);
     if (!ride) return;
     const user = getCurrentUser();
-    const defaultPickup = ride.pickupPoint || getRoutePointsForCity(ride.source)[0] || ride.source;
-    const defaultDrop = ride.dropPoint || getRoutePointsForCity(ride.destination)[0] || ride.destination;
+    const defaultPickup = (Array.isArray(ride.pickupSpots) && ride.pickupSpots[0]) || ride.pickupPoint || getRoutePointsForCity(ride.source)[0] || ride.source;
+    const defaultDrop = (Array.isArray(ride.dropSpots) && ride.dropSpots[0]) || ride.dropPoint || getRoutePointsForCity(ride.destination)[0] || ride.destination;
     activeModalContext = {
       type: 'seat',
       step: 1,
@@ -1866,16 +1878,177 @@
 
   // --- Admin Post & Manage Rides View ---
   let adminDraftViaPoints = [];
+  let adminDraftPickupSpots = [];
+  let adminDraftDropSpots = [];
+  let adminCustomPickupSpots = [];
+  let adminCustomDropSpots = [];
+  let adminDraftSpotsSeeded = false;
 
-  window.updateAdminViaPreview = function () {
-    const src = (document.getElementById('adm-ride-src')?.value || 'Source').trim();
-    const dst = (document.getElementById('adm-ride-dst')?.value || 'Destination').trim();
+  function formatRideSpotLabel(city, spot, isPrimaryCity = false) {
+    const cleanCity = String(city || '').trim();
+    const cleanSpot = String(spot || '').trim();
+    if (!cleanSpot) return '';
+    if (isPrimaryCity || !cleanCity) return cleanSpot;
+    return cleanSpot.toLowerCase().includes(cleanCity.toLowerCase()) ? cleanSpot : `${cleanCity} — ${cleanSpot}`;
+  }
+
+  function getSpotsListForCityRaw(city) {
+    const rp = (state.backendConfig && state.backendConfig.routePoints) || {};
+    const q = String(city || '').trim().toLowerCase();
+    if (!q) return [];
+    const exactKey = Object.keys(rp).find(k => k.toLowerCase() === q);
+    if (exactKey && Array.isArray(rp[exactKey]) && rp[exactKey].length > 0) {
+      return rp[exactKey];
+    }
+    const clean = String(city || '').trim();
+    return [`${clean} Bus Stand`, `${clean} Highway Bypass`];
+  }
+
+  function getMergedDraftViaCities() {
     const customRaw = (document.getElementById('adm-ride-via-custom')?.value || '').trim();
     const customList = customRaw ? customRaw.split(',').map(s => s.trim()).filter(Boolean) : [];
     const combined = [...adminDraftViaPoints];
     customList.forEach(c => {
       if (!combined.some(x => x.toLowerCase() === c.toLowerCase())) combined.push(c);
     });
+    return combined;
+  }
+
+  function getCandidateSpotsForDraft(mode, srcOverride, dstOverride) {
+    const src = String(srcOverride !== undefined ? srcOverride : (document.getElementById('adm-ride-src')?.value || 'Shrirampur')).trim();
+    const dst = String(dstOverride !== undefined ? dstOverride : (document.getElementById('adm-ride-dst')?.value || 'Pune (Shivajinagar)')).trim();
+    const primaryCity = mode === 'pickup' ? src : dst;
+    const viaCities = getMergedDraftViaCities();
+    const candidates = [];
+
+    const pushUnique = (label, groupCity) => {
+      if (!label || candidates.some(item => item.label.toLowerCase() === label.toLowerCase())) return;
+      candidates.push({ label, city: groupCity });
+    };
+
+    getSpotsListForCityRaw(primaryCity).forEach(pt => pushUnique(formatRideSpotLabel(primaryCity, pt, true), primaryCity));
+    viaCities.forEach(vCity => {
+      getSpotsListForCityRaw(vCity).forEach(pt => pushUnique(formatRideSpotLabel(vCity, pt, false), vCity));
+    });
+    const customList = mode === 'pickup' ? adminCustomPickupSpots : adminCustomDropSpots;
+    customList.forEach(pt => pushUnique(pt, 'Custom'));
+    return candidates;
+  }
+
+  function ensureDraftSpotsSeeded(defaultSrc, defaultDst) {
+    if (adminDraftSpotsSeeded) return;
+    adminDraftPickupSpots = getCandidateSpotsForDraft('pickup', defaultSrc, defaultDst).map(c => c.label);
+    adminDraftDropSpots = getCandidateSpotsForDraft('drop', defaultSrc, defaultDst).map(c => c.label);
+    adminDraftSpotsSeeded = true;
+  }
+
+  function renderDraftSpotChipsHtml(mode) {
+    const candidates = getCandidateSpotsForDraft(mode);
+    const selected = mode === 'pickup' ? adminDraftPickupSpots : adminDraftDropSpots;
+    if (!candidates.length) {
+      return '<span class="text-[11px] text-slate-500">Enter a city above to choose pickup/drop spots.</span>';
+    }
+    return candidates.map(({ label }) => {
+      const active = selected.includes(label);
+      return `
+        <button type="button" onclick="toggleAdminRideSpot('${mode}', '${escapeHtml(label)}')"
+          class="${active
+            ? 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-brand-blue text-white border border-brand-blue shadow-sm transition inline-flex items-center gap-1'
+            : 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white hover:bg-blue-50 text-slate-600 border border-blue-200 transition inline-flex items-center gap-1'}">
+          <i class="fa-solid ${active ? 'fa-check' : 'fa-plus'} text-[9px]"></i>
+          <span>${escapeHtml(label)}</span>
+        </button>
+      `;
+    }).join('');
+  }
+
+  function refreshDraftSpotContainers() {
+    const pWrap = document.getElementById('adm-pickup-spots-wrap');
+    const pCnt = document.getElementById('adm-pickup-spots-count');
+    const dWrap = document.getElementById('adm-drop-spots-wrap');
+    const dCnt = document.getElementById('adm-drop-spots-count');
+    if (pWrap) pWrap.innerHTML = renderDraftSpotChipsHtml('pickup');
+    if (pCnt) pCnt.textContent = `${adminDraftPickupSpots.length} selected`;
+    if (dWrap) dWrap.innerHTML = renderDraftSpotChipsHtml('drop');
+    if (dCnt) dCnt.textContent = `${adminDraftDropSpots.length} selected`;
+  }
+
+  window.toggleAdminRideSpot = function (mode, label) {
+    const arr = mode === 'pickup' ? adminDraftPickupSpots : adminDraftDropSpots;
+    const idx = arr.indexOf(label);
+    if (idx >= 0) arr.splice(idx, 1);
+    else arr.push(label);
+    refreshDraftSpotContainers();
+  };
+
+  window.setAllAdminRideSpots = function (mode, selectAll) {
+    const candidates = getCandidateSpotsForDraft(mode).map(c => c.label);
+    if (mode === 'pickup') {
+      adminDraftPickupSpots = selectAll ? candidates : [];
+    } else {
+      adminDraftDropSpots = selectAll ? candidates : [];
+    }
+    refreshDraftSpotContainers();
+  };
+
+  window.addAdminCustomSpot = function (mode) {
+    const input = document.getElementById(mode === 'pickup' ? 'adm-custom-pickup-spot' : 'adm-custom-drop-spot');
+    const val = (input?.value || '').trim();
+    if (!val) return;
+    if (mode === 'pickup') {
+      if (!adminCustomPickupSpots.includes(val)) adminCustomPickupSpots.push(val);
+      if (!adminDraftPickupSpots.includes(val)) adminDraftPickupSpots.push(val);
+    } else {
+      if (!adminCustomDropSpots.includes(val)) adminCustomDropSpots.push(val);
+      if (!adminDraftDropSpots.includes(val)) adminDraftDropSpots.push(val);
+    }
+    if (input) input.value = '';
+    refreshDraftSpotContainers();
+  };
+
+  window.addAdminViaCityFromSelect = function (selectEl) {
+    const city = (selectEl?.value || '').trim();
+    if (!city) return;
+    if (!adminDraftViaPoints.some(x => x.toLowerCase() === city.toLowerCase())) {
+      adminDraftViaPoints.push(city);
+      // Auto-include predefined spots for this newly added intermediate city
+      getSpotsListForCityRaw(city).forEach(pt => {
+        const lbl = formatRideSpotLabel(city, pt, false);
+        if (lbl && !adminDraftPickupSpots.includes(lbl)) adminDraftPickupSpots.push(lbl);
+        if (lbl && !adminDraftDropSpots.includes(lbl)) adminDraftDropSpots.push(lbl);
+      });
+    }
+    if (selectEl) selectEl.value = '';
+    syncAdminViaUi();
+  };
+
+  function syncAdminViaUi() {
+    document.querySelectorAll('[data-via-chip]').forEach(btn => {
+      const c = btn.getAttribute('data-via-chip');
+      const active = adminDraftViaPoints.includes(c);
+      btn.className = active
+        ? 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-brand-blue text-white border border-brand-blue shadow-sm transition'
+        : 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-50 hover:bg-blue-50 text-slate-700 border border-blue-200 transition';
+    });
+    const selectedChipsEl = document.getElementById('adm-selected-via-chips');
+    if (selectedChipsEl) {
+      selectedChipsEl.innerHTML = adminDraftViaPoints.length
+        ? adminDraftViaPoints.map((c, idx) => `
+            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-brand-greenLight border border-emerald-300 text-lime-900 text-[11px] font-bold">
+              <span>${idx + 1}. ${escapeHtml(c)}</span>
+              <button type="button" onclick="toggleAdminViaPoint('${escapeHtml(c)}')" class="hover:text-rose-700 ml-0.5">&times;</button>
+            </span>
+          `).join('')
+        : '<span class="text-[11px] text-slate-500">No intermediate cities added yet.</span>';
+    }
+    updateAdminViaPreview();
+    refreshDraftSpotContainers();
+  }
+
+  window.updateAdminViaPreview = function () {
+    const src = (document.getElementById('adm-ride-src')?.value || 'Source').trim();
+    const dst = (document.getElementById('adm-ride-dst')?.value || 'Destination').trim();
+    const combined = getMergedDraftViaCities();
     const prevEl = document.getElementById('adm-via-route-preview');
     if (prevEl) {
       prevEl.textContent = [src, ...combined, dst].filter(Boolean).join(' → ');
@@ -1884,37 +2057,47 @@
 
   window.toggleAdminViaPoint = function (city) {
     const idx = adminDraftViaPoints.indexOf(city);
-    if (idx >= 0) adminDraftViaPoints.splice(idx, 1);
-    else adminDraftViaPoints.push(city);
-
-    document.querySelectorAll('[data-via-chip]').forEach(btn => {
-      const c = btn.getAttribute('data-via-chip');
-      const active = adminDraftViaPoints.includes(c);
-      btn.className = active
-        ? 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-brand-blue text-white border border-brand-blue shadow-sm transition'
-        : 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-50 hover:bg-blue-50 text-slate-700 border border-blue-200 transition';
-    });
-    updateAdminViaPreview();
+    if (idx >= 0) {
+      adminDraftViaPoints.splice(idx, 1);
+      const cityPrefix = `${city.toLowerCase()} —`;
+      adminDraftPickupSpots = adminDraftPickupSpots.filter(s => !s.toLowerCase().startsWith(cityPrefix));
+      adminDraftDropSpots = adminDraftDropSpots.filter(s => !s.toLowerCase().startsWith(cityPrefix));
+    } else {
+      adminDraftViaPoints.push(city);
+      getSpotsListForCityRaw(city).forEach(pt => {
+        const lbl = formatRideSpotLabel(city, pt, false);
+        if (lbl && !adminDraftPickupSpots.includes(lbl)) adminDraftPickupSpots.push(lbl);
+        if (lbl && !adminDraftDropSpots.includes(lbl)) adminDraftDropSpots.push(lbl);
+      });
+    }
+    syncAdminViaUi();
   };
 
   window.refreshAdminRidePoints = function (which = 'both') {
     if (which === 'both' || which === 'pickup') {
       const src = document.getElementById('adm-ride-src')?.value || '';
       const pickupSel = document.getElementById('adm-ride-pickup');
+      const pts = getRoutePointsForCity(src);
       if (pickupSel) {
-        const pts = getRoutePointsForCity(src);
         pickupSel.innerHTML = pts.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
       }
+      pts.forEach(pt => {
+        if (pt && !adminDraftPickupSpots.includes(pt)) adminDraftPickupSpots.push(pt);
+      });
     }
     if (which === 'both' || which === 'drop') {
       const dst = document.getElementById('adm-ride-dst')?.value || '';
       const dropSel = document.getElementById('adm-ride-drop');
+      const pts = getRoutePointsForCity(dst);
       if (dropSel) {
-        const pts = getRoutePointsForCity(dst);
         dropSel.innerHTML = pts.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
       }
+      pts.forEach(pt => {
+        if (pt && !adminDraftDropSpots.includes(pt)) adminDraftDropSpots.push(pt);
+      });
     }
     updateAdminViaPreview();
+    refreshDraftSpotContainers();
   };
 
   function renderAdminRidesView() {
@@ -1923,6 +2106,7 @@
     const defaultDst = 'Pune (Shivajinagar)';
     const srcPoints = getRoutePointsForCity(defaultSrc);
     const dstPoints = getRoutePointsForCity(defaultDst);
+    ensureDraftSpotsSeeded(defaultSrc, defaultDst);
 
     return `
       <div class="space-y-6">
@@ -1999,16 +2183,17 @@
                 class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
             </div>
 
-            <!-- Via Points (Intermediate Stops for Alternate Routes) -->
-            <div class="sm:col-span-2 lg:col-span-3 p-3.5 rounded-2xl bg-blue-50/60 border border-blue-200 space-y-2.5">
+            <!-- Via Points (Cities on the Way) -->
+            <div class="sm:col-span-2 lg:col-span-3 p-4 rounded-2xl bg-blue-50/60 border border-blue-200 space-y-3">
               <div class="flex items-center justify-between gap-2 flex-wrap">
                 <label class="block text-xs font-bold text-brand-blueDeep">
-                  <i class="fa-solid fa-road text-brand-blue mr-1"></i>Via Points / Route Stops (Optional)
+                  <i class="fa-solid fa-road text-brand-blue mr-1"></i>Cities Coming on Our Way (Via Cities)
                 </label>
                 <span id="adm-via-route-preview" class="text-[11px] font-bold text-brand-blue">
                   ${escapeHtml([defaultSrc, ...adminDraftViaPoints, defaultDst].join(' → '))}
                 </span>
               </div>
+
               <div class="flex flex-wrap gap-1.5">
                 ${(state.backendConfig.popularCities || []).map(c => {
                   const active = adminDraftViaPoints.includes(c);
@@ -2016,15 +2201,87 @@
                     <button type="button" data-via-chip="${escapeHtml(c)}" onclick="toggleAdminViaPoint('${escapeHtml(c)}')"
                       class="${active
                         ? 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-brand-blue text-white border border-brand-blue shadow-sm transition'
-                        : 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-50 hover:bg-blue-50 text-slate-700 border border-blue-200 transition'}">
+                        : 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white hover:bg-blue-50 text-slate-700 border border-blue-200 transition'}">
                       ${escapeHtml(c)}
                     </button>
                   `;
                 }).join('')}
               </div>
-              <input id="adm-ride-via-custom" type="text" oninput="updateAdminViaPreview()"
-                placeholder="Or add custom via stops (comma-separated, e.g. Loni, Shirur)"
-                class="w-full px-3.5 py-2 rounded-xl bg-white border border-blue-200 text-xs text-slate-900 placeholder-slate-400">
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <select id="adm-via-city-select" onchange="addAdminViaCityFromSelect(this)"
+                  class="w-full px-3.5 py-2 rounded-xl bg-white border border-blue-200 text-xs text-slate-900">
+                  ${renderMaharashtraCityOptions('', '+ Add any Maharashtra city on the way...')}
+                </select>
+                <input id="adm-ride-via-custom" type="text" oninput="updateAdminViaPreview(); refreshDraftSpotContainers();"
+                  placeholder="Or custom stops (comma-separated, e.g. Loni, Shirur)"
+                  class="w-full px-3.5 py-2 rounded-xl bg-white border border-blue-200 text-xs text-slate-900 placeholder-slate-400">
+              </div>
+
+              <div id="adm-selected-via-chips" class="flex flex-wrap items-center gap-1.5">
+                ${adminDraftViaPoints.length
+                  ? adminDraftViaPoints.map((c, idx) => `
+                      <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-brand-greenLight border border-emerald-300 text-lime-900 text-[11px] font-bold">
+                        <span>${idx + 1}. ${escapeHtml(c)}</span>
+                        <button type="button" onclick="toggleAdminViaPoint('${escapeHtml(c)}')" class="hover:text-rose-700 ml-0.5">&times;</button>
+                      </span>
+                    `).join('')
+                  : '<span class="text-[11px] text-slate-500">No intermediate cities added yet.</span>'}
+              </div>
+            </div>
+
+            <!-- Pickup & Drop Spots Considered for This Ride -->
+            <div class="sm:col-span-2 lg:col-span-3 p-4 rounded-2xl bg-slate-50 border border-blue-200 space-y-3">
+              <div>
+                <div class="text-xs font-bold text-brand-blueDeep">
+                  <i class="fa-solid fa-location-dot text-emerald-600 mr-1"></i>Pickup &amp; Drop Spots Considered for This Ride
+                </div>
+                <p class="text-[11px] text-slate-600">Select which spots from Source, Via cities, and Destination passengers can pick during booking.</p>
+              </div>
+
+              <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+                <!-- Pickup Spots -->
+                <div class="p-3 rounded-xl bg-white border border-blue-200 space-y-2">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-brand-blue">Pickup Spots <span id="adm-pickup-spots-count" class="text-[11px] font-semibold text-slate-500">(${adminDraftPickupSpots.length} selected)</span></span>
+                    <div class="flex items-center gap-2 text-[11px] font-bold">
+                      <button type="button" onclick="setAllAdminRideSpots('pickup', true)" class="text-brand-blue hover:underline">All</button>
+                      <button type="button" onclick="setAllAdminRideSpots('pickup', false)" class="text-slate-500 hover:underline">Clear</button>
+                    </div>
+                  </div>
+                  <div id="adm-pickup-spots-wrap" class="flex flex-wrap gap-1.5">
+                    ${renderDraftSpotChipsHtml('pickup')}
+                  </div>
+                  <div class="flex gap-1.5 pt-1">
+                    <input id="adm-custom-pickup-spot" type="text" placeholder="Add custom pickup spot..."
+                      onkeydown="if (event.key === 'Enter') { event.preventDefault(); addAdminCustomSpot('pickup'); }"
+                      class="flex-1 px-3 py-1.5 rounded-lg bg-slate-50 border border-blue-200 text-xs text-slate-900">
+                    <button type="button" onclick="addAdminCustomSpot('pickup')"
+                      class="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-xs font-bold text-brand-blue">Add</button>
+                  </div>
+                </div>
+
+                <!-- Drop Spots -->
+                <div class="p-3 rounded-xl bg-white border border-blue-200 space-y-2">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-lime-900">Drop Spots <span id="adm-drop-spots-count" class="text-[11px] font-semibold text-slate-500">(${adminDraftDropSpots.length} selected)</span></span>
+                    <div class="flex items-center gap-2 text-[11px] font-bold">
+                      <button type="button" onclick="setAllAdminRideSpots('drop', true)" class="text-brand-blue hover:underline">All</button>
+                      <button type="button" onclick="setAllAdminRideSpots('drop', false)" class="text-slate-500 hover:underline">Clear</button>
+                    </div>
+                  </div>
+                  <div id="adm-drop-spots-wrap" class="flex flex-wrap gap-1.5">
+                    ${renderDraftSpotChipsHtml('drop')}
+                  </div>
+                  <div class="flex gap-1.5 pt-1">
+                    <input id="adm-custom-drop-spot" type="text" placeholder="Add custom drop spot..."
+                      onkeydown="if (event.key === 'Enter') { event.preventDefault(); addAdminCustomSpot('drop'); }"
+                      class="flex-1 px-3 py-1.5 rounded-lg bg-slate-50 border border-blue-200 text-xs text-slate-900">
+                    <button type="button" onclick="addAdminCustomSpot('drop')"
+                      class="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-xs font-bold text-brand-blue">Add</button>
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div class="sm:col-span-2 lg:col-span-3 flex items-center justify-between gap-3 pt-1">
@@ -2064,6 +2321,12 @@
                           <i class="fa-solid fa-location-dot mr-1"></i>${escapeHtml(ride.pickupPoint || ride.source)} → ${escapeHtml(ride.dropPoint || ride.destination)}
                         </div>
                       ` : ''}
+                      ${(Array.isArray(ride.pickupSpots) && ride.pickupSpots.length > 0) || (Array.isArray(ride.dropSpots) && ride.dropSpots.length > 0) ? `
+                        <div class="text-[11px] text-slate-600 mt-0.5 space-y-0.5">
+                          ${Array.isArray(ride.pickupSpots) && ride.pickupSpots.length > 0 ? `<div><strong>Pickup spots (${ride.pickupSpots.length}):</strong> ${escapeHtml(ride.pickupSpots.join(', '))}</div>` : ''}
+                          ${Array.isArray(ride.dropSpots) && ride.dropSpots.length > 0 ? `<div><strong>Drop spots (${ride.dropSpots.length}):</strong> ${escapeHtml(ride.dropSpots.join(', '))}</div>` : ''}
+                        </div>
+                      ` : ''}
                       <div class="text-xs text-slate-600">${escapeHtml(ride.vehicleName)} • ${ride.capacity} Seats • ${Store.formatCurrency(ride.pricePerSeat)}/seat</div>
                     </div>
                     <button type="button" onclick="handleAdminDeleteRide('${ride.id}')" title="Delete Ride"
@@ -2095,14 +2358,14 @@
   window.handleAdminCreateRide = function (e) {
     e.preventDefault();
     const user = getCurrentUser();
-    const customVia = (document.getElementById('adm-ride-via-custom')?.value || '')
-      .split(',')
-      .map(s => s.trim())
-      .filter(Boolean);
-    const viaPoints = [...adminDraftViaPoints];
-    customVia.forEach(c => {
-      if (!viaPoints.some(x => x.toLowerCase() === c.toLowerCase())) viaPoints.push(c);
-    });
+    const viaPoints = getMergedDraftViaCities();
+    const primaryPickup = document.getElementById('adm-ride-pickup')?.value || '';
+    const primaryDrop = document.getElementById('adm-ride-drop')?.value || '';
+    const pickupSpots = [...adminDraftPickupSpots];
+    if (primaryPickup && !pickupSpots.includes(primaryPickup)) pickupSpots.unshift(primaryPickup);
+    const dropSpots = [...adminDraftDropSpots];
+    if (primaryDrop && !dropSpots.includes(primaryDrop)) dropSpots.unshift(primaryDrop);
+
     const newRide = {
       id: Store.generateId('ride'),
       adminId: user.id,
@@ -2110,9 +2373,11 @@
       departureTime: document.getElementById('adm-ride-time').value,
       source: document.getElementById('adm-ride-src').value.trim(),
       destination: document.getElementById('adm-ride-dst').value.trim(),
-      pickupPoint: document.getElementById('adm-ride-pickup')?.value || '',
-      dropPoint: document.getElementById('adm-ride-drop')?.value || '',
+      pickupPoint: primaryPickup || pickupSpots[0] || '',
+      dropPoint: primaryDrop || dropSpots[0] || '',
       viaPoints,
+      pickupSpots,
+      dropSpots,
       vehicleName: document.getElementById('adm-ride-vehicle').value.trim(),
       capacity: Math.max(1, Number(document.getElementById('adm-ride-cap').value || 4)),
       pricePerSeat: Math.max(50, Number(document.getElementById('adm-ride-price').value || 550)),
@@ -2121,6 +2386,11 @@
     };
     state.rides.unshift(newRide);
     adminDraftViaPoints = [];
+    adminDraftPickupSpots = [];
+    adminDraftDropSpots = [];
+    adminCustomPickupSpots = [];
+    adminCustomDropSpots = [];
+    adminDraftSpotsSeeded = false;
     showToast(`Ride ${newRide.source} → ${newRide.destination} published!`, 'success');
     saveAndRender();
   };
