@@ -33,6 +33,8 @@ export default function AdminWorkspace({ activeTab }: Props) {
   const [newVehicleNumber, setNewVehicleNumber] = useState('');
   const [newHub, setNewHub] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
+  const [usersSubTab, setUsersSubTab] = useState<'assign' | 'create'>('assign');
+  const [userPhoneSearch, setUserPhoneSearch] = useState('');
 
   // Role Assignment Modal State
   const [editingUser, setEditingUser] = useState<User | null>(null);
@@ -467,102 +469,151 @@ export default function AdminWorkspace({ activeTab }: Props) {
       )}
 
       {activeTab === 'users' && isSuperAdmin && (
-        <div className="space-y-6">
-          <div>
-            <h1 className="text-2xl font-black text-brand-blueDeep">Users &amp; Role Management</h1>
-            <p className="text-xs text-slate-600">
-              All public signups start as Passenger. Create users manually or assign Vendor, Helper{isSuperAdmin ? ', or Admin' : ''} roles here.
-            </p>
-          </div>
-
-          <form onSubmit={handleCreateUser} className="futuristic-card rounded-3xl p-6 space-y-4">
-            <h2 className="font-bold text-lg text-brand-blueDeep">Create User Manually</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <select value={newRole} onChange={(e) => setNewRole(e.target.value as 'passenger' | 'vendor' | 'helper' | 'admin')}
-                className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm font-semibold text-slate-900">
-                <option value="passenger">Passenger</option>
-                <option value="vendor">Vendor</option>
-                <option value="helper">Helper</option>
-                {isSuperAdmin && <option value="admin">Admin</option>}
-              </select>
-              <input type="text" required value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Full Name"
-                className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
-              <input type="tel" inputMode="numeric" pattern="\d{10}" minLength={10} maxLength={10} required value={newPhone}
-                onChange={(e) => setNewPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="10-digit Mobile"
-                className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
-              <input type="email" required value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="Email Address"
-                className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
-              <input type="text" required value={newCity} onChange={(e) => setNewCity(e.target.value)} placeholder="City"
-                className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 sm:col-span-2 lg:col-span-1" />
-              <div className="sm:col-span-3">
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Initial 6-Digit PIN</label>
-                <PinOtpInput value={newPassword} onChange={setNewPassword} compact ariaLabelPrefix="Initial PIN digit" />
-              </div>
+        <div className="space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h1 className="text-2xl font-black text-brand-blueDeep">Users &amp; Role Management</h1>
+              <p className="text-xs text-slate-600">
+                Search a user by mobile number to assign a role, or switch to the Create User tab.
+              </p>
             </div>
-
-            {newRole === 'vendor' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <input type="text" value={newVehicleName} onChange={(e) => setNewVehicleName(e.target.value)} placeholder="Vehicle Name (e.g. Ertiga AC)"
-                  className="px-3 py-2.5 rounded-xl bg-brand-greenLight/40 border border-lime-300 text-sm text-slate-900" />
-                <input type="text" value={newVehicleNumber} onChange={(e) => setNewVehicleNumber(e.target.value)} placeholder="Vehicle Number (e.g. MH 17 AB 1234)"
-                  className="px-3 py-2.5 rounded-xl bg-brand-greenLight/40 border border-lime-300 text-sm text-slate-900" />
-              </div>
-            )}
-            {newRole === 'helper' && (
-              <input type="text" value={newHub} onChange={(e) => setNewHub(e.target.value)} placeholder="Assigned Hub (e.g. Shrirampur Stand)"
-                className="w-full px-3 py-2.5 rounded-xl bg-blue-50 border border-blue-200 text-sm text-slate-900" />
-            )}
-
-            <button type="submit" className="px-5 py-2.5 rounded-xl btn-bio-electric text-xs font-bold uppercase">
-              Create User
-            </button>
-          </form>
-
-          <div className="flex flex-wrap gap-2">
-            {['all', 'passenger', 'vendor', 'helper', 'admin', 'superadmin'].map((r) => (
-              <button key={r} type="button" onClick={() => setRoleFilter(r)}
-                className={`px-3 py-1.5 rounded-full text-xs font-bold capitalize ${
-                  roleFilter === r ? 'bg-brand-blue text-white' : 'bg-white border border-blue-200 text-slate-600'
-                }`}>
-                {r}
+            <div className="inline-flex p-1 rounded-2xl bg-blue-50 border border-blue-200 self-start">
+              <button
+                type="button"
+                onClick={() => setUsersSubTab('assign')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
+                  usersSubTab === 'assign' ? 'bg-brand-blue text-white shadow-sm' : 'text-slate-600 hover:text-brand-blue'
+                }`}
+              >
+                Assign Role
               </button>
-            ))}
+              <button
+                type="button"
+                onClick={() => setUsersSubTab('create')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
+                  usersSubTab === 'create' ? 'bg-brand-blue text-white shadow-sm' : 'text-slate-600 hover:text-brand-blue'
+                }`}
+              >
+                Create User
+              </button>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {allUsers
-              .filter((u) => roleFilter === 'all' || u.role === roleFilter)
-              .map((u) => {
-                const canModify = u.role !== 'superadmin' && (isSuperAdmin || u.role !== 'admin');
-                return (
-                  <div key={u.id} className="glass-panel-dark rounded-2xl p-4 flex items-start justify-between gap-3">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-brand-blueDeep">{u.name}</span>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-brand-greenLight text-lime-900">
-                          {u.role}
-                        </span>
-                      </div>
-                      <div className="text-xs text-slate-600 mt-0.5">{u.phone} • {u.email} • {u.city}</div>
-                      {u.vehicle_name && <div className="text-xs text-brand-blue mt-0.5">{u.vehicle_name} ({u.vehicle_number})</div>}
-                      {u.assigned_hub && <div className="text-xs text-brand-blue mt-0.5">Hub: {u.assigned_hub}</div>}
-                    </div>
-                    {canModify && (
-                      <div className="shrink-0 flex flex-col sm:flex-row gap-2">
-                        <button type="button" onClick={() => openRoleModal(u)}
-                          className="px-3 py-1.5 rounded-xl btn-cab-green text-xs font-bold">
-                          Assign Role
-                        </button>
-                        <button type="button" onClick={() => openResetPinModal(u)}
-                          className="px-3 py-1.5 rounded-xl bg-white border border-blue-200 text-brand-blueDeep text-xs font-bold">
-                          Reset PIN
-                        </button>
-                      </div>
+          {usersSubTab === 'create' ? (
+            <form onSubmit={handleCreateUser} className="futuristic-card rounded-3xl p-6 space-y-4">
+              <h2 className="font-bold text-lg text-brand-blueDeep">Create User Manually</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <select value={newRole} onChange={(e) => setNewRole(e.target.value as 'passenger' | 'vendor' | 'helper' | 'admin')}
+                  className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm font-semibold text-slate-900">
+                  <option value="passenger">Passenger</option>
+                  <option value="vendor">Vendor</option>
+                  <option value="helper">Helper</option>
+                  {isSuperAdmin && <option value="admin">Admin</option>}
+                </select>
+                <input type="text" required value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Full Name"
+                  className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+                <input type="tel" inputMode="numeric" pattern="\d{10}" minLength={10} maxLength={10} required value={newPhone}
+                  onChange={(e) => setNewPhone(e.target.value.replace(/\D/g, '').slice(0, 10))} placeholder="10-digit Mobile"
+                  className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+                <input type="email" required value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="Email Address"
+                  className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+                <input type="text" required value={newCity} onChange={(e) => setNewCity(e.target.value)} placeholder="City"
+                  className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 sm:col-span-2 lg:col-span-1" />
+                <div className="sm:col-span-3">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Initial 6-Digit PIN</label>
+                  <PinOtpInput value={newPassword} onChange={setNewPassword} compact ariaLabelPrefix="Initial PIN digit" />
+                </div>
+              </div>
+
+              {newRole === 'vendor' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input type="text" value={newVehicleName} onChange={(e) => setNewVehicleName(e.target.value)} placeholder="Vehicle Name (e.g. Ertiga AC)"
+                    className="px-3 py-2.5 rounded-xl bg-brand-greenLight/40 border border-lime-300 text-sm text-slate-900" />
+                  <input type="text" value={newVehicleNumber} onChange={(e) => setNewVehicleNumber(e.target.value)} placeholder="Vehicle Number (e.g. MH 17 AB 1234)"
+                    className="px-3 py-2.5 rounded-xl bg-brand-greenLight/40 border border-lime-300 text-sm text-slate-900" />
+                </div>
+              )}
+              {newRole === 'helper' && (
+                <input type="text" value={newHub} onChange={(e) => setNewHub(e.target.value)} placeholder="Assigned Hub (e.g. Shrirampur Stand)"
+                  className="w-full px-3 py-2.5 rounded-xl bg-blue-50 border border-blue-200 text-sm text-slate-900" />
+              )}
+
+              <button type="submit" className="px-5 py-2.5 rounded-xl btn-bio-electric text-xs font-bold uppercase">
+                Create User
+              </button>
+            </form>
+          ) : (
+            <>
+              <div className="futuristic-card rounded-3xl p-5 space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-brand-blueDeep mb-1">Search User by Mobile Number to Assign Role</label>
+                  <div className="flex items-center rounded-xl bg-slate-50 border border-blue-200 overflow-hidden">
+                    <span className="px-3 py-2.5 text-xs font-bold text-slate-500 bg-slate-100 border-r border-blue-100 select-none">+91</span>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={10}
+                      value={userPhoneSearch}
+                      onChange={(e) => setUserPhoneSearch(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                      placeholder="Enter 10-digit mobile number"
+                      className="flex-1 min-w-0 px-3 py-2.5 bg-transparent text-sm text-slate-900 outline-none"
+                    />
+                    {userPhoneSearch && (
+                      <button type="button" onClick={() => setUserPhoneSearch('')} className="px-3 py-2 text-xs font-bold text-slate-500 hover:text-brand-blue">
+                        Clear
+                      </button>
                     )}
                   </div>
-                );
-              })}
-          </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {['all', 'passenger', 'vendor', 'helper', 'admin', 'superadmin'].map((r) => (
+                    <button key={r} type="button" onClick={() => setRoleFilter(r)}
+                      className={`px-3 py-1.5 rounded-full text-xs font-bold capitalize ${
+                        roleFilter === r ? 'bg-brand-blue text-white' : 'bg-slate-50 border border-blue-200 text-slate-600'
+                      }`}>
+                      {r}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {allUsers
+                  .filter((u) => (roleFilter === 'all' || u.role === roleFilter) && (!userPhoneSearch || u.phone.includes(userPhoneSearch)))
+                  .map((u) => {
+                    const canModify = u.role !== 'superadmin' && (isSuperAdmin || u.role !== 'admin');
+                    return (
+                      <div key={u.id} className="glass-panel-dark rounded-2xl p-4 flex items-start justify-between gap-3">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-brand-blueDeep">{u.name}</span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-brand-greenLight text-lime-900">
+                              {u.role}
+                            </span>
+                          </div>
+                          <div className="text-xs text-slate-600 mt-0.5">{u.phone} • {u.email} • {u.city}</div>
+                          {u.vehicle_name && <div className="text-xs text-brand-blue mt-0.5">{u.vehicle_name} ({u.vehicle_number})</div>}
+                          {u.assigned_hub && <div className="text-xs text-brand-blue mt-0.5">Hub: {u.assigned_hub}</div>}
+                        </div>
+                        {canModify && (
+                          <div className="shrink-0 flex flex-col sm:flex-row gap-2">
+                            <button type="button" onClick={() => openRoleModal(u)}
+                              className="px-3 py-1.5 rounded-xl btn-cab-green text-xs font-bold">
+                              Assign Role
+                            </button>
+                            <button type="button" onClick={() => openResetPinModal(u)}
+                              className="px-3 py-1.5 rounded-xl bg-white border border-blue-200 text-brand-blueDeep text-xs font-bold">
+                              Reset PIN
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+              </div>
+            </>
+          )}
         </div>
       )}
 

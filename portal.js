@@ -698,7 +698,8 @@
       badgeEl.textContent = '';
     }
 
-    document.getElementById('header-user-greeting').textContent = `${user.name} • ${user.phone}`;
+    const greetEl = document.getElementById('header-user-greeting');
+    if (greetEl) greetEl.textContent = `${user.name} • ${user.phone}`;
     detectAndRegisterMobilePushToken(user);
     syncNotifications(false);
 
@@ -2459,14 +2460,12 @@
   };
 
   // --- Admin / Super Admin Users & Role Management View ---
+  let adminUsersSubTab = 'assign'; // 'assign' | 'create'
   let adminUserRoleFilter = 'all';
+  let adminUserPhoneSearch = '';
 
-  function renderAdminUsersView(currentUser) {
-    if (!currentUser || currentUser.role !== 'superadmin') {
-      return renderAdminOverviewView(currentUser);
-    }
-    const isSuperAdmin = currentUser.role === 'superadmin';
-    const filteredUsers = state.users.filter(u => adminUserRoleFilter === 'all' || u.role === adminUserRoleFilter);
+  function renderAdminUsersListHtml(currentUser) {
+    const isSuperAdmin = currentUser && currentUser.role === 'superadmin';
     const rolePillColors = {
       superadmin: 'bg-brand-blueDeep text-white',
       admin: 'bg-brand-blue text-white',
@@ -2475,131 +2474,220 @@
       passenger: 'bg-slate-100 text-slate-800'
     };
 
+    const q = normalizePhone(adminUserPhoneSearch);
+    const filteredUsers = state.users.filter(u => {
+      if (adminUserRoleFilter !== 'all' && u.role !== adminUserRoleFilter) return false;
+      if (q) {
+        const uPhone = normalizePhone(u.phone);
+        if (!uPhone.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (filteredUsers.length === 0) {
+      return `
+        <div class="p-6 rounded-2xl bg-white border border-blue-200 text-center space-y-2.5 text-xs text-slate-600">
+          <div class="font-bold text-brand-blueDeep text-sm">
+            ${q ? `No user found matching mobile number "${escapeHtml(q)}"` : 'No users match the selected filter.'}
+          </div>
+          ${q ? `
+            <button type="button" onclick="switchAdminUsersSubTab('create')"
+              class="px-4 py-2 rounded-xl bg-brand-blue text-white font-bold text-xs">
+              + Create New User with ${escapeHtml(q)}
+            </button>
+          ` : ''}
+        </div>
+      `;
+    }
+
     return `
-      <div class="space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        ${filteredUsers.map(u => {
+          const canModify = u.role !== 'superadmin' && (isSuperAdmin || u.role !== 'admin');
+          const isLocked = u.lockedUntil && u.lockedUntil > Date.now();
+          return `
+            <div class="glass-panel-dark rounded-2xl p-4 flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="font-display font-bold text-base text-brand-blueDeep">${escapeHtml(u.name)}</span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${rolePillColors[u.role] || rolePillColors.passenger}">
+                    ${escapeHtml(u.role)}
+                  </span>
+                  ${isLocked ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-rose-100 text-rose-800 border border-rose-300">LOCKED</span>' : ''}
+                </div>
+                <div class="text-xs text-slate-600 mt-1">${escapeHtml(u.phone)} • ${escapeHtml(u.email)} • ${escapeHtml(u.city || '')}</div>
+                ${u.vehicleName ? `<div class="text-xs text-brand-blue font-semibold mt-0.5">${escapeHtml(u.vehicleName)} (${escapeHtml(u.vehicleNumber || '')})</div>` : ''}
+                ${u.assignedHub ? `<div class="text-xs text-brand-blue font-semibold mt-0.5">Hub: ${escapeHtml(u.assignedHub)}</div>` : ''}
+              </div>
+              ${canModify ? `
+                <div class="flex flex-col gap-1.5 shrink-0">
+                  <button type="button" onclick="openAssignRoleModal('${u.id}')"
+                    class="px-3 py-1.5 rounded-xl btn-cab-green text-xs font-bold">
+                    Assign Role
+                  </button>
+                  <button type="button" onclick="openResetPinModal('${u.id}')"
+                    class="px-3 py-1 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-brand-blue text-[11px] font-bold">
+                    ${isLocked ? 'Unlock &amp; Reset PIN' : 'Reset PIN'}
+                  </button>
+                  ${isSuperAdmin ? `
+                    <button type="button" onclick="deleteUserBySuperAdmin('${u.id}')"
+                      class="px-3 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-bold">
+                      Remove
+                    </button>
+                  ` : ''}
+                </div>
+              ` : ''}
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  window.switchAdminUsersSubTab = function (tab) {
+    adminUsersSubTab = tab === 'create' ? 'create' : 'assign';
+    renderApp();
+    if (adminUsersSubTab === 'create' && adminUserPhoneSearch) {
+      const pEl = document.getElementById('adm-usr-phone');
+      if (pEl && !pEl.value) pEl.value = normalizePhone(adminUserPhoneSearch).slice(0, 10);
+    }
+  };
+
+  window.handleAdminUserPhoneSearchInput = function (val) {
+    adminUserPhoneSearch = String(val || '').replace(/[^0-9]/g, '').slice(0, 10);
+    const inputEl = document.getElementById('adm-user-phone-search');
+    if (inputEl && inputEl.value !== adminUserPhoneSearch) inputEl.value = adminUserPhoneSearch;
+    const listWrap = document.getElementById('adm-users-results-wrap');
+    const clearBtn = document.getElementById('adm-user-phone-clear');
+    if (clearBtn) clearBtn.classList.toggle('hidden', !adminUserPhoneSearch);
+    if (listWrap) listWrap.innerHTML = renderAdminUsersListHtml(getCurrentUser());
+  };
+
+  function renderAdminUsersView(currentUser) {
+    if (!currentUser || currentUser.role !== 'superadmin') {
+      return renderAdminOverviewView(currentUser);
+    }
+    const isSuperAdmin = currentUser.role === 'superadmin';
+
+    return `
+      <div class="space-y-5">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h1 class="font-display font-black text-2xl text-brand-blueDeep">Users &amp; Role Management</h1>
             <p class="text-xs text-slate-600">
-              All public signups register as <strong>Passenger</strong>. Create accounts manually or assign roles (${isSuperAdmin ? 'Vendor, Helper, Admin' : 'Vendor, Helper'}) here.
+              Search a registered user by mobile number to assign a role, or switch to the Create User tab.
             </p>
           </div>
-          <span class="self-start px-3 py-1.5 rounded-xl bg-blue-50 border border-blue-200 text-[11px] font-bold text-brand-blueDeep">
-            <i class="fa-solid fa-terminal mr-1 text-brand-blue"></i>SuperAdmin CLI Bootstrap Ready
-          </span>
-        </div>
-
-        <!-- Create User Manually -->
-        <form onsubmit="handleAdminCreateUser(event)" class="futuristic-card rounded-3xl p-5 sm:p-6 space-y-4">
-          <h2 class="font-display font-bold text-lg text-brand-blueDeep">Create User Manually</h2>
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Assign Role</label>
-              <select id="adm-usr-role" onchange="toggleAdminCreateUserFields()"
-                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm font-semibold text-slate-900">
-                <option value="vendor">Vendor (Fleet Partner)</option>
-                <option value="helper">Helper (Hub Staff)</option>
-                <option value="passenger">Passenger</option>
-                ${isSuperAdmin ? '<option value="admin">Admin (Dispatch Manager)</option>' : ''}
-              </select>
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
-              <input id="adm-usr-name" type="text" required placeholder="e.g. Suresh Travels"
-                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Mobile Number</label>
-              <input id="adm-usr-phone" type="tel" inputmode="numeric" pattern="[0-9]{10}" minlength="10" maxlength="10"
-                oninput="this.value=this.value.replace(/[^0-9]/g,'').slice(0,10)" required placeholder="10-digit mobile"
-                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Email Address</label>
-              <input id="adm-usr-email" type="email" required placeholder="user@dailycab.co.in"
-                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">City</label>
-              <input id="adm-usr-city" type="text" required value="Shrirampur"
-                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
-            </div>
-            <div class="sm:col-span-2 lg:col-span-3">
-              <label class="block text-xs font-semibold text-slate-700 mb-1.5">Initial 6-Digit PIN</label>
-              <div data-otp-pin="adm-usr-pass" data-otp-size="compact"></div>
-            </div>
-          </div>
-
-          <div id="adm-usr-vendor-fields" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <input id="adm-usr-vname" type="text" placeholder="Vehicle Name (e.g. Maruti Ertiga AC)"
-              class="px-3.5 py-2.5 rounded-xl bg-brand-greenLight/40 border border-lime-300 text-sm text-slate-900">
-            <input id="adm-usr-vnum" type="text" placeholder="Vehicle Number (e.g. MH 17 AB 1234)"
-              class="px-3.5 py-2.5 rounded-xl bg-brand-greenLight/40 border border-lime-300 text-sm text-slate-900">
-          </div>
-
-          <div id="adm-usr-helper-fields" class="hidden">
-            <input id="adm-usr-hub" type="text" placeholder="Assigned Hub (e.g. Shrirampur Bus Stand Hub)"
-              class="w-full px-3.5 py-2.5 rounded-xl bg-blue-50 border border-blue-200 text-sm text-slate-900">
-          </div>
-
-          <button type="submit" class="px-5 py-2.5 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider">
-            <i class="fa-solid fa-user-plus mr-1.5 text-brand-greenLight"></i> Create User Account
-          </button>
-        </form>
-
-        <!-- Filter Users -->
-        <div class="flex flex-wrap gap-2">
-          ${['all', 'passenger', 'vendor', 'helper', 'admin', 'superadmin'].map(r => `
-            <button type="button" onclick="setAdminUserFilter('${r}')"
-              class="px-3.5 py-1.5 rounded-full text-xs font-bold capitalize transition ${
-                adminUserRoleFilter === r ? 'bg-brand-blue text-white shadow-sm' : 'bg-white border border-blue-200 text-slate-600 hover:text-brand-blue'
+          <div class="inline-flex p-1 rounded-2xl bg-blue-50 border border-blue-200 self-start">
+            <button type="button" onclick="switchAdminUsersSubTab('assign')"
+              class="px-4 py-2 rounded-xl text-xs font-bold transition ${
+                adminUsersSubTab === 'assign' ? 'bg-brand-blue text-white shadow-sm' : 'text-slate-600 hover:text-brand-blue'
               }">
-              ${r}
+              <i class="fa-solid fa-magnifying-glass mr-1.5"></i>Assign Role
             </button>
-          `).join('')}
+            <button type="button" onclick="switchAdminUsersSubTab('create')"
+              class="px-4 py-2 rounded-xl text-xs font-bold transition ${
+                adminUsersSubTab === 'create' ? 'bg-brand-blue text-white shadow-sm' : 'text-slate-600 hover:text-brand-blue'
+              }">
+              <i class="fa-solid fa-user-plus mr-1.5"></i>Create User
+            </button>
+          </div>
         </div>
 
-        <!-- Users List -->
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          ${filteredUsers.map(u => {
-            const canModify = u.role !== 'superadmin' && (isSuperAdmin || u.role !== 'admin');
-            const isLocked = u.lockedUntil && u.lockedUntil > Date.now();
-            return `
-              <div class="glass-panel-dark rounded-2xl p-4 flex items-start justify-between gap-3">
-                <div class="min-w-0">
-                  <div class="flex items-center gap-2 flex-wrap">
-                    <span class="font-display font-bold text-base text-brand-blueDeep">${escapeHtml(u.name)}</span>
-                    <span class="px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${rolePillColors[u.role] || rolePillColors.passenger}">
-                      ${escapeHtml(u.role)}
-                    </span>
-                    ${isLocked ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-rose-100 text-rose-800 border border-rose-300">LOCKED</span>' : ''}
-                  </div>
-                  <div class="text-xs text-slate-600 mt-1">${escapeHtml(u.phone)} • ${escapeHtml(u.email)} • ${escapeHtml(u.city || '')}</div>
-                  ${u.vehicleName ? `<div class="text-xs text-brand-blue font-semibold mt-0.5">${escapeHtml(u.vehicleName)} (${escapeHtml(u.vehicleNumber || '')})</div>` : ''}
-                  ${u.assignedHub ? `<div class="text-xs text-brand-blue font-semibold mt-0.5">Hub: ${escapeHtml(u.assignedHub)}</div>` : ''}
-                </div>
-                ${canModify ? `
-                  <div class="flex flex-col gap-1.5 shrink-0">
-                    <button type="button" onclick="openAssignRoleModal('${u.id}')"
-                      class="px-3 py-1.5 rounded-xl btn-cab-green text-xs font-bold">
-                      Assign Role
-                    </button>
-                    <button type="button" onclick="openResetPinModal('${u.id}')"
-                      class="px-3 py-1 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-brand-blue text-[11px] font-bold">
-                      ${isLocked ? 'Unlock &amp; Reset PIN' : 'Reset PIN'}
-                    </button>
-                    ${isSuperAdmin ? `
-                      <button type="button" onclick="deleteUserBySuperAdmin('${u.id}')"
-                        class="px-3 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-bold">
-                        Remove
-                      </button>
-                    ` : ''}
-                  </div>
-                ` : ''}
+        ${adminUsersSubTab === 'create' ? `
+          <!-- Create User Tab -->
+          <form onsubmit="handleAdminCreateUser(event)" class="futuristic-card rounded-3xl p-5 sm:p-6 space-y-4">
+            <h2 class="font-display font-bold text-lg text-brand-blueDeep">Create User Manually</h2>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Assign Role</label>
+                <select id="adm-usr-role" onchange="toggleAdminCreateUserFields()"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm font-semibold text-slate-900">
+                  <option value="vendor">Vendor (Fleet Partner)</option>
+                  <option value="helper">Helper (Hub Staff)</option>
+                  <option value="passenger">Passenger</option>
+                  ${isSuperAdmin ? '<option value="admin">Admin (Dispatch Manager)</option>' : ''}
+                </select>
               </div>
-            `;
-          }).join('')}
-        </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
+                <input id="adm-usr-name" type="text" required placeholder="e.g. Suresh Travels"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Mobile Number</label>
+                <input id="adm-usr-phone" type="tel" inputmode="numeric" pattern="[0-9]{10}" minlength="10" maxlength="10"
+                  oninput="this.value=this.value.replace(/[^0-9]/g,'').slice(0,10)" required placeholder="10-digit mobile"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Email Address</label>
+                <input id="adm-usr-email" type="email" required placeholder="user@dailycab.co.in"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">City</label>
+                <input id="adm-usr-city" type="text" required value="Shrirampur"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+              </div>
+              <div class="sm:col-span-2 lg:col-span-3">
+                <label class="block text-xs font-semibold text-slate-700 mb-1.5">Initial 6-Digit PIN</label>
+                <div data-otp-pin="adm-usr-pass" data-otp-size="compact"></div>
+              </div>
+            </div>
+
+            <div id="adm-usr-vendor-fields" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input id="adm-usr-vname" type="text" placeholder="Vehicle Name (e.g. Maruti Ertiga AC)"
+                class="px-3.5 py-2.5 rounded-xl bg-brand-greenLight/40 border border-lime-300 text-sm text-slate-900">
+              <input id="adm-usr-vnum" type="text" placeholder="Vehicle Number (e.g. MH 17 AB 1234)"
+                class="px-3.5 py-2.5 rounded-xl bg-brand-greenLight/40 border border-lime-300 text-sm text-slate-900">
+            </div>
+
+            <div id="adm-usr-helper-fields" class="hidden">
+              <input id="adm-usr-hub" type="text" placeholder="Assigned Hub (e.g. Shrirampur Bus Stand Hub)"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-blue-50 border border-blue-200 text-sm text-slate-900">
+            </div>
+
+            <button type="submit" class="px-5 py-2.5 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider">
+              <i class="fa-solid fa-user-plus mr-1.5 text-brand-greenLight"></i> Create User Account
+            </button>
+          </form>
+        ` : `
+          <!-- Assign Role Tab (Search by Mobile Number) -->
+          <div class="futuristic-card rounded-3xl p-5 space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center gap-3">
+              <div class="flex-1">
+                <label class="block text-xs font-bold text-brand-blueDeep mb-1">Search User by Mobile Number to Assign Role</label>
+                <div class="flex items-center rounded-xl bg-slate-50 border border-blue-200 overflow-hidden focus-within:border-brand-blue">
+                  <span class="px-3 py-2.5 text-xs font-bold text-slate-500 bg-slate-100 border-r border-blue-100 select-none">+91</span>
+                  <input id="adm-user-phone-search" type="tel" inputmode="numeric" maxlength="10" value="${escapeHtml(adminUserPhoneSearch)}"
+                    oninput="handleAdminUserPhoneSearchInput(this.value)"
+                    placeholder="Enter 10-digit mobile number (e.g. 9876543210)"
+                    class="flex-1 min-w-0 px-3 py-2.5 bg-transparent text-sm text-slate-900 outline-none">
+                  <button id="adm-user-phone-clear" type="button" onclick="handleAdminUserPhoneSearchInput('')"
+                    class="${adminUserPhoneSearch ? '' : 'hidden '}px-3 py-2 text-xs font-bold text-slate-500 hover:text-brand-blue">
+                    Clear
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap gap-2">
+              ${['all', 'passenger', 'vendor', 'helper', 'admin', 'superadmin'].map(r => `
+                <button type="button" onclick="setAdminUserFilter('${r}')"
+                  class="px-3.5 py-1.5 rounded-full text-xs font-bold capitalize transition ${
+                    adminUserRoleFilter === r ? 'bg-brand-blue text-white shadow-sm' : 'bg-slate-50 border border-blue-200 text-slate-600 hover:text-brand-blue'
+                  }">
+                  ${r}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div id="adm-users-results-wrap">
+            ${renderAdminUsersListHtml(currentUser)}
+          </div>
+        `}
       </div>
     `;
   }
@@ -3118,8 +3206,9 @@
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Mobile Number</label>
-            <input id="prof-phone" type="tel" required value="${escapeHtml(user.phone)}"
-              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            <input id="prof-phone" type="tel" readonly disabled value="${escapeHtml(user.phone)}"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-sm text-slate-500 cursor-not-allowed">
+            <span class="block text-[10px] text-slate-500 mt-0.5">Verified mobile number cannot be changed.</span>
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Email Address</label>
@@ -3274,7 +3363,7 @@
     if (!user) return;
     const res = await Store.updateMyProfile(user.id, {
       name: document.getElementById('prof-name').value.trim(),
-      phone: normalizePhone(document.getElementById('prof-phone').value.trim()) || user.phone,
+      phone: user.phone,
       email: document.getElementById('prof-email').value.trim(),
       city: document.getElementById('prof-city').value.trim(),
       vehicleName: user.role === 'vendor' ? (document.getElementById('prof-vname')?.value.trim() || user.vehicleName) : undefined,
