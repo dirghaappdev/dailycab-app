@@ -83,9 +83,6 @@ export default function DashboardPage() {
             <div>
               <div className="flex items-center gap-2">
                 <span className="font-black text-lg text-white">daily cab</span>
-                <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-brand-green text-brand-blueDeep">
-                  {user.role}
-                </span>
               </div>
               <div className="text-[11px] text-blue-100">{user.name} • {user.phone}</div>
             </div>

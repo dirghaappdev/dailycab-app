@@ -539,7 +539,7 @@
     setPinOtpValue('login-password', '');
     showAuthError('');
     activeTab = getDefaultTabForRole(res.user.role);
-    showToast(`Signed in as ${res.user.name} (${res.user.role.toUpperCase()})`, 'success');
+    showToast(`Signed in as ${res.user.name}`, 'success');
     renderApp();
   };
 
@@ -588,7 +588,7 @@
     resetAuthToPhone();
     showAuthError('');
     activeTab = getDefaultTabForRole(role);
-    showToast(`Passenger account created for ${name}!`, 'success');
+    showToast(`Account created for ${name}!`, 'success');
     renderApp();
   };
 
@@ -692,17 +692,11 @@
       activeTab = getDefaultTabForRole(user.role);
     }
 
-    const roleStyles = {
-      superadmin: { label: 'Super Admin', cls: 'bg-brand-green text-brand-blueDeep' },
-      admin: { label: 'Admin', cls: 'bg-brand-green text-brand-blueDeep' },
-      passenger: { label: 'Passenger', cls: 'bg-white text-brand-blueDeep' },
-      vendor: { label: 'Vendor', cls: 'bg-emerald-300 text-brand-blueDeep' },
-      helper: { label: 'Helper', cls: 'bg-blue-100 text-brand-blueDeep' }
-    };
-    const rStyle = roleStyles[user.role] || roleStyles.passenger;
     const badgeEl = document.getElementById('header-role-badge');
-    badgeEl.textContent = rStyle.label;
-    badgeEl.className = `text-[10px] font-black uppercase px-2 py-0.5 rounded-full shrink-0 ${rStyle.cls}`;
+    if (badgeEl) {
+      badgeEl.classList.add('hidden');
+      badgeEl.textContent = '';
+    }
 
     document.getElementById('header-user-greeting').textContent = `${user.name} • ${user.phone}`;
     detectAndRegisterMobilePushToken(user);

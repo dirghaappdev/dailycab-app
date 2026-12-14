@@ -420,10 +420,7 @@ export default function AuthPage() {
                     </button>
                   </div>
 
-                  <div>
-                    <h2 className="font-bold text-xl text-brand-blueDeep">Create Passenger Account</h2>
-                    <p className="text-xs text-slate-500 mt-0.5">Complete your details &amp; create your 6-digit PIN.</p>
-                  </div>
+                  <p className="text-xs text-slate-500">Complete your details &amp; create your 6-digit PIN.</p>
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
@@ -465,7 +462,7 @@ export default function AuthPage() {
                     disabled={submitting}
                     className="w-full py-3.5 rounded-xl btn-bio-electric font-bold text-sm uppercase tracking-wider disabled:opacity-60"
                   >
-                    {submitting ? 'Creating Account...' : 'Create Passenger Account'}
+                    {submitting ? 'Creating Account...' : 'Create Account'}
                   </button>
                 </form>
               )}
