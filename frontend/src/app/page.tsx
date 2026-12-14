@@ -34,7 +34,7 @@ export default function AuthPage() {
   const [otpCooldown, setOtpCooldown] = useState(0);
 
   useEffect(() => {
-    const t = setTimeout(() => setShowSplash(false), 1100);
+    const t = setTimeout(() => setShowSplash(false), 2800);
     return () => clearTimeout(t);
   }, []);
 
@@ -245,10 +245,23 @@ export default function AuthPage() {
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 text-brand-blueDeep px-4 py-8 relative overflow-hidden">
       {showSplash && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-blue px-6">
-          <div className="w-28 h-28 rounded-3xl bg-white border-2 border-white/80 overflow-hidden shadow-2xl animate-pulse">
-            <img src="/dailycab-logo.jpg" alt="Daily Cab Logo" className="w-full h-full object-cover" />
-          </div>
+        <div
+          style={{ background: 'radial-gradient(circle at center, #f4f2e6 0%, #eeecdf 100%)' }}
+          className="fixed inset-0 z-50 flex items-center justify-center px-6"
+        >
+          <video
+            src="/dailycab-splash.mp4"
+            poster="/dailycab-splash-poster.jpg"
+            autoPlay
+            muted
+            playsInline
+            preload="auto"
+            onEnded={() => setShowSplash(false)}
+            ref={(el) => {
+              if (el) el.playbackRate = 2.2;
+            }}
+            className="w-full max-w-md h-auto object-contain pointer-events-none"
+          />
         </div>
       )}
 

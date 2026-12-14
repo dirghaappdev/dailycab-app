@@ -3982,8 +3982,12 @@
     updateCloudStatusBadge(Store.getCloudStatus ? Store.getCloudStatus() : null);
 
     const splashEl = document.getElementById('app-splash');
+    const splashVid = document.getElementById('splash-video');
     if (splashEl) {
-      setTimeout(() => {
+      let closedSplash = false;
+      const dismissSplash = () => {
+        if (closedSplash) return;
+        closedSplash = true;
         splashEl.classList.add('opacity-0');
         setTimeout(() => {
           splashEl.classList.add('hidden');
@@ -3991,7 +3995,17 @@
             document.getElementById('auth-phone')?.focus();
           }
         }, 320);
-      }, 1050);
+      };
+
+      if (splashVid) {
+        try {
+          splashVid.playbackRate = 2.2;
+          const p = splashVid.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch (e) {}
+        splashVid.addEventListener('ended', dismissSplash, { once: true });
+      }
+      setTimeout(dismissSplash, 2800);
     }
 
     if (Store.initCloudSync) {
