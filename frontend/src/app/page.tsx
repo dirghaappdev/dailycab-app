@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { api, ApiError } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import PinOtpInput from '@/components/PinOtpInput';
+import CitySelect from '@/components/CitySelect';
 
 export default function AuthPage() {
   const router = useRouter();
@@ -449,8 +450,7 @@ export default function AuthPage() {
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">Home City</label>
-                      <input type="text" autoComplete="address-level2" required value={regCity} onChange={(e) => setRegCity(e.target.value)} placeholder="City"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+                      <CitySelect autoComplete="address-level2" value={regCity} onChange={setRegCity} />
                     </div>
                   </div>
 

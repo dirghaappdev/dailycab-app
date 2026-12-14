@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { api, ApiError } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import PinOtpInput from '@/components/PinOtpInput';
+import CitySelect from '@/components/CitySelect';
 
 export default function SettingsPanel() {
   const { user, token, refreshUser, logout } = useAuth();
@@ -152,8 +153,7 @@ export default function SettingsPanel() {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">City</label>
-                <input type="text" required value={city} onChange={(e) => setCity(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+                <CitySelect value={city} onChange={setCity} />
               </div>
               {user.role === 'vendor' && (
                 <>
@@ -210,7 +210,7 @@ export default function SettingsPanel() {
                 <p className="text-xs text-slate-500">Sign out of your DailyCab session.</p>
               </div>
               <button type="button" onClick={logout}
-                className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-blue-50 border border-slate-200 text-brand-blueDeep font-bold text-xs uppercase tracking-wider">
+                className="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white shadow-sm shadow-red-600/20 font-bold text-xs uppercase tracking-wider transition">
                 Logout
               </button>
             </div>
@@ -223,7 +223,7 @@ export default function SettingsPanel() {
                 </div>
                 {!confirmDelete ? (
                   <button type="button" onClick={() => setConfirmDelete(true)}
-                    className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs uppercase">
+                    className="px-4 py-2.5 rounded-xl bg-white hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-300 font-bold text-xs uppercase transition">
                     Delete
                   </button>
                 ) : (

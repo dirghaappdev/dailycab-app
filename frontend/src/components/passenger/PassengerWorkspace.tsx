@@ -412,10 +412,10 @@ export default function PassengerWorkspace({ activeTab, onTabChange }: Props) {
                     {config?.booking_rules.map((r, i) => <li key={i}>{r}</li>)}
                   </ul>
                 </div>
-                <div className="flex gap-2">
-                  <button type="button" onClick={() => setSeatStep(1)} className="px-4 py-3 rounded-xl bg-blue-50 text-brand-blue text-xs font-bold">Back</button>
-                  <button type="button" onClick={() => setSeatStep(3)} className="flex-1 py-3 rounded-xl btn-bio-electric text-xs font-bold uppercase">
-                    Confirm Booking &amp; Payment Gateway
+                <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3">
+                  <button type="button" onClick={() => setSeatStep(1)} className="w-full sm:w-auto px-5 py-3 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-brand-blue text-xs font-bold text-center">Back</button>
+                  <button type="button" onClick={() => setSeatStep(3)} className="w-full sm:flex-1 px-4 py-3 rounded-xl btn-bio-electric text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-2 whitespace-nowrap">
+                    Confirm Booking &amp; Pay
                   </button>
                 </div>
               </div>

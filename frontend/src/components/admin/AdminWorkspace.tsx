@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { api, formatCurrency } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import PinOtpInput from '@/components/PinOtpInput';
+import CitySelect from '@/components/CitySelect';
 import type { AdminAnalytics, BackendConfig, ParcelBooking, Ride, SeatBooking, User } from '@/types';
 
 interface Props {
@@ -517,7 +518,7 @@ export default function AdminWorkspace({ activeTab }: Props) {
                   className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
                 <input type="email" required value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="Email Address"
                   className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
-                <input type="text" required value={newCity} onChange={(e) => setNewCity(e.target.value)} placeholder="City"
+                <CitySelect value={newCity} onChange={setNewCity}
                   className="px-3 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900 sm:col-span-2 lg:col-span-1" />
                 <div className="sm:col-span-3">
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">Initial 6-Digit PIN</label>

@@ -29,6 +29,33 @@
       .replace(/'/g, '&#39;');
   }
 
+  function renderMaharashtraCityOptions(selectedCity = '', placeholderLabel = 'Select city (Maharashtra)') {
+    const groups = Array.isArray(Store.MAHARASHTRA_CITIES) ? Store.MAHARASHTRA_CITIES : [];
+    const target = String(selectedCity || '').trim();
+    const allKnown = groups.flatMap(g => g.cities);
+    const matchedKnown = allKnown.find(c => c.toLowerCase() === target.toLowerCase()) || '';
+    const effectiveSelected = matchedKnown || target;
+    let html = placeholderLabel
+      ? `<option value="" ${!effectiveSelected ? 'selected' : ''}>${escapeHtml(placeholderLabel)}</option>`
+      : '';
+    if (effectiveSelected && !matchedKnown) {
+      html += `<option value="${escapeHtml(effectiveSelected)}" selected>${escapeHtml(effectiveSelected)}</option>`;
+    }
+    html += groups.map(group => `
+      <optgroup label="${escapeHtml(group.tier)}">
+        ${group.cities.map(city => `
+          <option value="${escapeHtml(city)}" ${effectiveSelected === city ? 'selected' : ''}>${escapeHtml(city)}</option>
+        `).join('')}
+      </optgroup>
+    `).join('');
+    return html;
+  }
+
+  function hydrateCitySelect(selectEl, selectedCity = '', placeholderLabel = 'Select city (Maharashtra)') {
+    if (!selectEl) return;
+    selectEl.innerHTML = renderMaharashtraCityOptions(selectedCity, placeholderLabel);
+  }
+
   function getCurrentUser() {
     if (!state.currentUserId) return null;
     return state.users.find(u => u.id === state.currentUserId) || null;
@@ -1191,14 +1218,15 @@
             </ul>
           </div>
 
-          <div class="flex items-center gap-3">
+          <div class="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3">
             <button type="button" onclick="activeModalContext.step = 1; renderSeatBookingModal();"
-              class="px-4 py-3 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-xs font-bold text-brand-blue">
+              class="w-full sm:w-auto px-5 py-3 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-xs font-bold text-brand-blue text-center">
               Back
             </button>
             <button type="button" onclick="confirmSeatAndOpenGateway()"
-              class="flex-1 py-3 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider">
-              Confirm Booking &amp; Proceed to Pay <i class="fa-solid fa-lock ml-1 text-brand-greenLight"></i>
+              class="w-full sm:flex-1 px-4 py-3 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider inline-flex items-center justify-center gap-2 whitespace-nowrap">
+              <i class="fa-solid fa-lock text-brand-greenLight"></i>
+              <span>Confirm Booking &amp; Pay</span>
             </button>
           </div>
         </div>
@@ -2627,8 +2655,10 @@
               </div>
               <div>
                 <label class="block text-xs font-semibold text-slate-700 mb-1">City</label>
-                <input id="adm-usr-city" type="text" required value="Shrirampur"
+                <select id="adm-usr-city" required
                   class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+                  ${renderMaharashtraCityOptions('Shrirampur')}
+                </select>
               </div>
               <div class="sm:col-span-2 lg:col-span-3">
                 <label class="block text-xs font-semibold text-slate-700 mb-1.5">Initial 6-Digit PIN</label>
@@ -3217,8 +3247,10 @@
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">City</label>
-            <input id="prof-city" type="text" required value="${escapeHtml(user.city || '')}"
+            <select id="prof-city" required
               class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+              ${renderMaharashtraCityOptions(user.city || '')}
+            </select>
           </div>
           ${user.role === 'vendor' ? `
             <div>
@@ -3288,7 +3320,7 @@
             <p class="text-xs text-slate-500">Sign out of your session on this device.</p>
           </div>
           <button type="button" onclick="closeModal(); handleLogout();"
-            class="shrink-0 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-brand-blueDeep font-bold text-xs uppercase tracking-wider transition inline-flex items-center gap-1.5">
+            class="shrink-0 px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white shadow-sm shadow-red-600/20 font-bold text-xs uppercase tracking-wider transition inline-flex items-center gap-1.5">
             <i class="fa-solid fa-right-from-bracket"></i>Logout
           </button>
         </div>
@@ -3301,7 +3333,7 @@
               <p class="text-xs text-rose-700/80">Permanently remove your DailyCab account.</p>
             </div>
             <button type="button" onclick="openDeleteProfileModal()"
-              class="shrink-0 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs uppercase tracking-wider transition">
+              class="shrink-0 px-4 py-2.5 rounded-xl bg-white hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-300 font-bold text-xs uppercase tracking-wider transition">
               Delete
             </button>
           </div>
@@ -3499,7 +3531,7 @@
       phoneEl.value = String(payload.phone).trim();
     }
     if (payload.city && cityEl && (forceOverwrite || !cityEl.value.trim())) {
-      cityEl.value = String(payload.city).trim();
+      hydrateCitySelect(cityEl, String(payload.city).trim());
     }
   }
 
@@ -4065,6 +4097,7 @@
       });
     }
 
+    hydrateCitySelect(document.getElementById('reg-city'), '');
     hydratePinOtpFields(document);
     detectAndroidDeviceAccount();
     renderApp();
