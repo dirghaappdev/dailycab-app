@@ -154,7 +154,7 @@ export const api = {
     ),
 
   // Backend Rules & Config
-  getAppConfig: (versionCode = 30, platform = 'android') =>
+  getAppConfig: (versionCode = 30, platform = 'web') =>
     request<import('@/types').AppSplashConfig>(
       `/config/app-config?version_code=${encodeURIComponent(String(versionCode))}&platform=${encodeURIComponent(platform)}`
     ),

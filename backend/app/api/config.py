@@ -23,10 +23,10 @@ DEFAULT_REJECTION_REASONS = [
 @router.get("/app-config", response_model=AppSplashConfigOut)
 def get_app_splash_config(
     version_code: Optional[int] = Query(default=None, ge=1, description="Client integer versionCode (e.g. 30)"),
-    platform: str = Query(default="android", description="Client platform: android | ios | web"),
+    platform: str = Query(default="web", description="Client platform: android | ios | web"),
     db: Session = Depends(get_db),
 ):
-    """Public Config API called on splash screen: checks Force Update Code first, then Soft Update Code."""
+    """Public Config API called on splash screen: checks Force Update Code first, then Soft Update Code (Android APK & iOS IPA only)."""
     cfg = db.query(BackendConfig).filter(BackendConfig.id == 1).first()
     if not cfg:
         raise HTTPException(status_code=500, detail="Backend config missing")
@@ -37,7 +37,7 @@ def get_app_splash_config(
     force_enabled = bool(cfg.force_update_enabled) if cfg.force_update_enabled is not None else (legacy_policy == "force")
     force_code = int(cfg.force_update_version_code or 25)
 
-    plat = (platform or "android").strip().lower() or "android"
+    plat = (platform or "web").strip().lower() or "web"
     android_url = (cfg.android_store_url or cfg.update_url or "https://play.google.com/store/apps/details?id=in.co.dailycab").strip()
     ios_url = (cfg.ios_store_url or cfg.update_url or "https://apps.apple.com/app/dailycab").strip()
     store_url = ios_url if plat == "ios" else android_url
@@ -46,7 +46,7 @@ def get_app_splash_config(
     force_msg = (cfg.force_update_message or cfg.update_message or "Please update the DailyCab application from the store to continue.").strip()
 
     update_type = "none"
-    if version_code is not None:
+    if plat in ("android", "ios") and version_code is not None:
         if force_enabled and int(version_code) <= force_code:
             update_type = "force"
         elif soft_enabled and int(version_code) <= soft_code:

@@ -893,7 +893,7 @@ DROP FUNCTION IF EXISTS public.dailycab_get_app_config(TEXT, TEXT);
 
 CREATE OR REPLACE FUNCTION public.dailycab_get_app_config(
   p_client_version_code INTEGER DEFAULT NULL,
-  p_platform TEXT DEFAULT 'android'
+  p_platform TEXT DEFAULT 'web'
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -906,7 +906,7 @@ DECLARE
   v_soft_code INTEGER;
   v_force_enabled BOOLEAN;
   v_force_code INTEGER;
-  v_plat TEXT := LOWER(COALESCE(NULLIF(TRIM(p_platform), ''), 'android'));
+  v_plat TEXT := LOWER(COALESCE(NULLIF(TRIM(p_platform), ''), 'web'));
   v_update_type TEXT := 'none';
   v_android_url TEXT;
   v_ios_url TEXT;
@@ -929,7 +929,8 @@ BEGIN
   v_soft_msg := COALESCE(NULLIF(TRIM(v_cfg.soft_update_message), ''), NULLIF(TRIM(v_cfg.update_message), ''), 'A new update of DailyCab is available. Tap OK to continue.');
   v_force_msg := COALESCE(NULLIF(TRIM(v_cfg.force_update_message), ''), NULLIF(TRIM(v_cfg.update_message), ''), 'Please update the DailyCab application from the store to continue.');
 
-  IF p_client_version_code IS NOT NULL THEN
+  -- Version checks apply only to native Android (APK) and iOS (IPA) apps, never web
+  IF v_plat IN ('android', 'ios') AND p_client_version_code IS NOT NULL THEN
     IF v_force_enabled AND p_client_version_code <= v_force_code THEN
       v_update_type := 'force';
     ELSIF v_soft_enabled AND p_client_version_code <= v_soft_code THEN

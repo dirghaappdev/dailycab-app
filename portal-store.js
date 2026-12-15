@@ -1627,7 +1627,7 @@
     return `${h}:${mStr} ${ampm}`;
   }
 
-  function buildAppConfigResponse(cfg, clientVersionCode = APP_META.versionCode, platform = 'android') {
+  function buildAppConfigResponse(cfg, clientVersionCode = APP_META.versionCode, platform = 'web') {
     const parsedClient = parseInt(clientVersionCode, 10);
     const clientCode = Number.isFinite(parsedClient) ? parsedClient : APP_META.versionCode;
     const rawLegacyPolicy = String(cfg?.updatePolicy || 'none').trim().toLowerCase();
@@ -1643,7 +1643,8 @@
     const parsedForce = parseInt(cfg?.forceUpdateVersionCode ?? 25, 10);
     const forceCode = Number.isFinite(parsedForce) && parsedForce > 0 ? parsedForce : 25;
 
-    const plat = String(platform || 'android').trim().toLowerCase() || 'android';
+    const plat = String(platform || 'web').trim().toLowerCase() || 'web';
+    const isMobileNative = plat === 'android' || plat === 'ios';
     const androidUrl = String(cfg?.androidStoreUrl || cfg?.updateUrl || 'https://play.google.com/store/apps/details?id=in.co.dailycab').trim();
     const iosUrl = String(cfg?.iosStoreUrl || cfg?.updateUrl || 'https://apps.apple.com/app/dailycab').trim();
     const storeUrl = plat === 'ios' ? iosUrl : androidUrl;
@@ -1652,10 +1653,13 @@
     const forceMsg = String(cfg?.forceUpdateMessage || cfg?.updateMessage || 'Please update the DailyCab application from the store to continue.');
 
     let updateType = 'none';
-    if (forceEnabled && clientCode <= forceCode) {
-      updateType = 'force';
-    } else if (softEnabled && clientCode <= softCode) {
-      updateType = 'soft';
+    // Update prompts apply only to native Android (APK) and iOS (IPA) apps; web always loads latest
+    if (isMobileNative) {
+      if (forceEnabled && clientCode <= forceCode) {
+        updateType = 'force';
+      } else if (softEnabled && clientCode <= softCode) {
+        updateType = 'soft';
+      }
     }
 
     return {
@@ -1685,11 +1689,11 @@
     };
   }
 
-  async function fetchAppConfig(clientVersionCode = APP_META.versionCode, platform = 'android') {
+  async function fetchAppConfig(clientVersionCode = APP_META.versionCode, platform = 'web') {
     const localCfg = loadState().backendConfig || createSeedState().backendConfig;
     const parsedClient = parseInt(clientVersionCode, 10);
     const effectiveCode = Number.isFinite(parsedClient) ? parsedClient : APP_META.versionCode;
-    const plat = String(platform || 'android').trim().toLowerCase() || 'android';
+    const plat = String(platform || 'web').trim().toLowerCase() || 'web';
     const sb = getSupabaseConfig();
     if (supabaseClient || (sb.configured && window.supabase && typeof window.supabase.createClient === 'function')) {
       try {

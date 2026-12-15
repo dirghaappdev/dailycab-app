@@ -548,8 +548,11 @@ export default function AdminRulesSection({ config, isSuperAdmin, onSaveConfig }
             update_url: androidStoreUrl.trim(),
           }, 'App version & Soft/Force update settings saved!');
         }} className="futuristic-card rounded-3xl p-5 space-y-4 max-w-3xl">
-          <div className="flex justify-between items-center">
-            <div className="text-sm font-bold text-brand-blueDeep">Soft &amp; Force Update Version Codes (Super Admin Only)</div>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <div className="text-sm font-bold text-brand-blueDeep">Soft &amp; Force Update Version Codes (Super Admin Only)</div>
+              <div className="text-[11px] text-slate-600">Applies to Android (APK) &amp; iOS (IPA) apps only; web always loads the latest version.</div>
+            </div>
             <span className="text-[11px] font-mono text-brand-blue">/api/v1/config/app-config</span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

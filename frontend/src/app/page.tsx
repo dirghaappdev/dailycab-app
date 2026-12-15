@@ -41,7 +41,20 @@ export default function AuthPage() {
     const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
     const rawCode = parseInt(params?.get('version_code') || process.env.NEXT_PUBLIC_APP_VERSION_CODE || '30', 10);
     const versionCode = Number.isFinite(rawCode) && rawCode > 0 ? rawCode : 30;
-    const platform = typeof navigator !== 'undefined' && /iPhone|iPad|iPod/i.test(navigator.userAgent || '') ? 'ios' : 'android';
+    const rawPlatform = (params?.get('platform') || '').trim().toLowerCase();
+    const isIosUa = typeof navigator !== 'undefined' && /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+    const winAny = typeof window !== 'undefined' ? (window as unknown as Record<string, unknown>) : {};
+    const webkitObj = winAny.webkit as { messageHandlers?: Record<string, unknown> } | undefined;
+    const hasNativeBridge = Boolean(
+      winAny.AndroidBridge ||
+      winAny.DailyCabNativeBridge ||
+      winAny.ReactNativeWebView ||
+      webkitObj?.messageHandlers?.DailyCabNative ||
+      webkitObj?.messageHandlers?.nativeBridge
+    );
+    const platform = (rawPlatform === 'android' || rawPlatform === 'ios')
+      ? rawPlatform
+      : (hasNativeBridge ? (isIosUa ? 'ios' : 'android') : 'web');
     api.getAppConfig(versionCode, platform).then(setAppConfig).catch(() => {});
     const t = setTimeout(() => setShowSplash(false), 2800);
     return () => clearTimeout(t);
@@ -485,7 +498,7 @@ export default function AuthPage() {
         </div>
       </div>
 
-      {!showSplash && appConfig && (appConfig.force_update || (appConfig.soft_update && !softDismissed)) && (
+      {!showSplash && appConfig && (appConfig.platform === 'android' || appConfig.platform === 'ios') && (appConfig.force_update || (appConfig.soft_update && !softDismissed)) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-sky-950/60 backdrop-blur-sm p-4">
           <div className="futuristic-card rounded-3xl p-6 max-w-md w-full space-y-4">
             <div>
@@ -497,10 +510,6 @@ export default function AuthPage() {
               </h3>
             </div>
             <p className="text-sm text-slate-700">{appConfig.update_message}</p>
-            <div className="p-3 rounded-2xl bg-slate-50 border border-blue-200 flex items-center justify-between text-xs">
-              <span className="text-slate-600">Current Version Code</span>
-              <span className="font-mono font-bold text-brand-blueDeep">Code {appConfig.client_version_code ?? appConfig.version_code}</span>
-            </div>
             {appConfig.force_update ? (
               <a
                 href={appConfig.store_url || appConfig.update_url || 'https://play.google.com/store/apps/details?id=in.co.dailycab'}

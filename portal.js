@@ -3573,7 +3573,7 @@
                 <i class="fa-solid fa-code-branch mr-1.5 text-brand-blue"></i>Soft &amp; Force Update Version Codes (Super Admin Only)
               </h2>
               <p class="text-[11px] text-slate-600">
-                Splash API checks Force Code first (<code>client &le; Force Code</code> &rarr; blocking Store Update), then Soft Code (<code>client &le; Soft Code</code> &rarr; OK dialog).
+                Applies to Android (APK) &amp; iOS (IPA) apps only (web always loads the latest build). Splash API checks Force Code first (<code>client &le; Force Code</code> &rarr; blocking Store Update), then Soft Code (<code>client &le; Soft Code</code> &rarr; OK dialog).
               </p>
             </div>
             <span class="self-start sm:self-auto px-2.5 py-1 rounded-full bg-blue-50 border border-blue-200 text-[11px] font-bold text-brand-blue">
@@ -4719,13 +4719,13 @@
 
   window.renderAppUpdateModal = function (appCfg) {
     if (!appCfg) return;
+    const targetPlat = String(appCfg.platform || 'web').trim().toLowerCase();
+    if (targetPlat !== 'android' && targetPlat !== 'ios') return;
     if (appCfg.updateType === 'none') return;
     if (appCfg.updateType === 'soft' && softUpdateDismissedThisSession) return;
 
     const isForce = appCfg.updateType === 'force' || Boolean(appCfg.forceUpdate);
     isForceUpdateBlocked = isForce;
-    const currentUser = getCurrentUser();
-    const isSuperAdmin = currentUser && currentUser.role === 'superadmin';
 
     const modalRoot = document.getElementById('modal-root');
     const modalCard = document.getElementById('modal-card');
@@ -4760,11 +4760,6 @@
           ${escapeHtml(appCfg.updateMessage || 'You need to update the DailyCab application to the latest version.')}
         </p>
 
-        <div class="p-3.5 rounded-2xl bg-slate-50 border border-blue-200 flex items-center justify-between text-xs">
-          <span class="text-slate-600">Current Version Code</span>
-          <span class="font-mono font-bold text-brand-blueDeep">Code ${Number(appCfg.clientVersionCode ?? Store.APP_META.versionCode ?? 30)}</span>
-        </div>
-
         ${isForce ? `
           <a href="${storeUrl}" target="_blank" rel="noopener noreferrer"
             class="w-full py-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs uppercase tracking-wider text-center inline-flex items-center justify-center gap-2">
@@ -4777,14 +4772,6 @@
             OK
           </button>
         `}
-
-        ${isForce && isSuperAdmin ? `
-          <div class="pt-2 border-t border-blue-100 text-center">
-            <button type="button" onclick="bypassForceUpdateForSuperAdmin()" class="text-[11px] font-semibold text-brand-blue hover:underline">
-              Super Admin: Open Rules &amp; Rates to adjust version code
-            </button>
-          </div>
-        ` : ''}
       </div>
     `;
   };
@@ -5610,7 +5597,17 @@
     const urlParams = new URLSearchParams(window.location.search || '');
     const rawParamCode = parseInt(urlParams.get('version_code') || '', 10);
     const effectiveClientVersionCode = Number.isFinite(rawParamCode) && rawParamCode > 0 ? rawParamCode : (Store.APP_META.versionCode || 30);
-    const detectedPlatform = /iPhone|iPad|iPod/i.test(navigator.userAgent || '') ? 'ios' : 'android';
+    const rawPlatform = String(urlParams.get('platform') || '').trim().toLowerCase();
+    const isIosUa = /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+    const hasNativeBridge = Boolean(
+      window.AndroidBridge ||
+      window.DailyCabNativeBridge ||
+      window.ReactNativeWebView ||
+      (window.webkit && window.webkit.messageHandlers && (window.webkit.messageHandlers.DailyCabNative || window.webkit.messageHandlers.nativeBridge))
+    );
+    const detectedPlatform = (rawPlatform === 'android' || rawPlatform === 'ios')
+      ? rawPlatform
+      : (hasNativeBridge ? (isIosUa ? 'ios' : 'android') : 'web');
     let pendingAppConfig = null;
     let splashFinished = !splashEl;
 
