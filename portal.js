@@ -5613,12 +5613,13 @@
 
     const applySplashAppConfig = () => {
       if (!splashFinished || !pendingAppConfig) return;
+      if (detectedPlatform !== 'android' && detectedPlatform !== 'ios') return;
       if (pendingAppConfig.forceUpdate || pendingAppConfig.softUpdate) {
         window.renderAppUpdateModal(pendingAppConfig);
       }
     };
 
-    if (Store.fetchAppConfig) {
+    if (Store.fetchAppConfig && (detectedPlatform === 'android' || detectedPlatform === 'ios')) {
       Store.fetchAppConfig(effectiveClientVersionCode, detectedPlatform)
         .then((cfg) => {
           pendingAppConfig = cfg;

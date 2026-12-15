@@ -671,6 +671,13 @@
           ...nextState.backendConfig,
           ...mapFromDb(cfgRes.data, SB_FIELD_MAPS.backendConfig)
         };
+        try {
+          const cached = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+          if (cached && typeof cached === 'object') {
+            cached.backendConfig = nextState.backendConfig;
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(cached));
+          }
+        } catch (e) {}
       }
       if (!Array.isArray(nextState.backendConfig.rejectionReasons) || nextState.backendConfig.rejectionReasons.length === 0) {
         nextState.backendConfig.rejectionReasons = seedRejectionReasons;
@@ -1694,8 +1701,9 @@
     const parsedClient = parseInt(clientVersionCode, 10);
     const effectiveCode = Number.isFinite(parsedClient) ? parsedClient : APP_META.versionCode;
     const plat = String(platform || 'web').trim().toLowerCase() || 'web';
+    const isMobileNative = plat === 'android' || plat === 'ios';
     const sb = getSupabaseConfig();
-    if (supabaseClient || (sb.configured && window.supabase && typeof window.supabase.createClient === 'function')) {
+    if (supabaseClient || (sb.config && sb.config.url && sb.config.anonKey && window.supabase && typeof window.supabase.createClient === 'function')) {
       try {
         const client = supabaseClient || window.supabase.createClient(sb.config.url, sb.config.anonKey);
         const { data, error } = await client.rpc('dailycab_get_app_config', {
@@ -1707,6 +1715,24 @@
           const iosUrl = data.ios_store_url || data.store_url || localCfg.iosStoreUrl;
           const softMsg = data.soft_update_message || data.update_message || localCfg.softUpdateMessage;
           const forceMsg = data.force_update_message || data.update_message || localCfg.forceUpdateMessage;
+          const resolvedType = isMobileNative ? (data.update_type || 'none') : 'none';
+          const resolvedSoft = isMobileNative && resolvedType === 'soft' && Boolean(data.soft_update);
+          const resolvedForce = isMobileNative && resolvedType === 'force' && Boolean(data.force_update);
+          try {
+            const cached = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+            if (cached && typeof cached === 'object' && cached.backendConfig) {
+              cached.backendConfig.softUpdateEnabled = Boolean(data.soft_update_enabled);
+              cached.backendConfig.softUpdateVersionCode = Number(data.soft_update_version_code ?? cached.backendConfig.softUpdateVersionCode ?? 30);
+              cached.backendConfig.forceUpdateEnabled = Boolean(data.force_update_enabled);
+              cached.backendConfig.forceUpdateVersionCode = Number(data.force_update_version_code ?? cached.backendConfig.forceUpdateVersionCode ?? 25);
+              cached.backendConfig.updatePolicy = data.update_policy || 'none';
+              cached.backendConfig.softUpdateMessage = softMsg;
+              cached.backendConfig.forceUpdateMessage = forceMsg;
+              cached.backendConfig.androidStoreUrl = androidUrl;
+              cached.backendConfig.iosStoreUrl = iosUrl;
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(cached));
+            }
+          } catch (e) {}
           return {
             ok: true,
             clientVersionCode: data.client_version_code ?? effectiveCode,
@@ -1717,10 +1743,10 @@
             forceUpdateVersionCode: Number(data.force_update_version_code ?? localCfg.forceUpdateVersionCode ?? 25),
             platform: data.platform || plat,
             updatePolicy: data.update_policy || 'none',
-            updateType: data.update_type || 'none',
-            softUpdate: Boolean(data.soft_update),
-            forceUpdate: Boolean(data.force_update),
-            updateMessage: data.update_message || (data.force_update ? forceMsg : softMsg),
+            updateType: resolvedType,
+            softUpdate: resolvedSoft,
+            forceUpdate: resolvedForce,
+            updateMessage: resolvedForce ? forceMsg : softMsg,
             softUpdateMessage: softMsg,
             forceUpdateMessage: forceMsg,
             androidStoreUrl: androidUrl,
