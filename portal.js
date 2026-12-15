@@ -199,7 +199,9 @@
       hidden.value = initialVal;
 
       const row = document.createElement('div');
-      row.className = compact ? 'flex items-center gap-1.5 flex-wrap' : 'flex items-center gap-1.5 sm:gap-2 flex-wrap';
+      row.className = compact
+        ? 'flex items-center gap-1 sm:gap-1.5 flex-nowrap w-full max-w-xs'
+        : 'flex items-center gap-1.5 sm:gap-2 flex-nowrap w-full max-w-sm';
 
       const boxes = [];
       let masked = true;
@@ -238,8 +240,8 @@
         box.setAttribute('aria-label', `PIN digit ${i + 1} of 6`);
         box.value = initialVal[i] || '';
         box.className = compact
-          ? 'w-9 h-10 rounded-xl bg-slate-50 border-2 border-blue-200 focus:border-brand-blue focus:bg-white text-center font-mono text-sm font-bold text-brand-blueDeep outline-none transition'
-          : 'w-10 h-11 sm:w-11 sm:h-12 rounded-xl bg-slate-50 border-2 border-blue-200 focus:border-brand-blue focus:bg-white text-center font-mono text-lg font-bold text-brand-blueDeep outline-none transition';
+          ? 'flex-1 min-w-0 max-w-[38px] h-10 rounded-xl bg-slate-50 border-2 border-blue-200 focus:border-brand-blue focus:bg-white text-center font-mono text-sm font-bold text-brand-blueDeep outline-none transition'
+          : 'flex-1 min-w-0 max-w-[44px] h-11 sm:h-12 rounded-xl bg-slate-50 border-2 border-blue-200 focus:border-brand-blue focus:bg-white text-center font-mono text-lg font-bold text-brand-blueDeep outline-none transition';
 
         box.addEventListener('focus', () => box.select());
 
@@ -299,7 +301,7 @@
       toggleBtn.setAttribute('aria-label', 'Show or hide 6-digit PIN');
       toggleBtn.className = compact
         ? 'w-9 h-10 rounded-xl bg-blue-50 border border-blue-200 text-brand-blueDeep hover:bg-blue-100 flex items-center justify-center text-xs transition shrink-0'
-        : 'w-10 h-11 sm:w-11 sm:h-12 rounded-xl bg-blue-50 border border-blue-200 text-brand-blueDeep hover:bg-blue-100 flex items-center justify-center text-sm transition shrink-0';
+        : 'w-10 sm:w-11 h-11 sm:h-12 rounded-xl bg-blue-50 border border-blue-200 text-brand-blueDeep hover:bg-blue-100 flex items-center justify-center text-sm transition shrink-0';
       toggleBtn.innerHTML = '<i class="fa-regular fa-eye"></i>';
       toggleBtn.addEventListener('click', () => {
         masked = !masked;

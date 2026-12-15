@@ -90,11 +90,11 @@ export default function PinOtpInput({
   };
 
   const boxSize = compact
-    ? 'w-9 h-10 text-sm'
-    : 'w-10 h-11 sm:w-11 sm:h-12 text-lg';
+    ? 'flex-1 min-w-0 max-w-[38px] h-10 text-sm'
+    : 'flex-1 min-w-0 max-w-[44px] h-11 sm:h-12 text-lg';
 
   return (
-    <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+    <div className={`flex items-center flex-nowrap w-full ${compact ? 'gap-1 sm:gap-1.5 max-w-xs' : 'gap-1.5 sm:gap-2 max-w-sm'}`}>
       {digits.map((digit, i) => (
         <input
           key={i}
