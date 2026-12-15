@@ -26,32 +26,48 @@ def get_app_splash_config(
     platform: str = Query(default="android", description="Client platform: android | ios | web"),
     db: Session = Depends(get_db),
 ):
-    """Public Config API called on splash screen to evaluate integer version_code soft/force updates."""
+    """Public Config API called on splash screen: checks Force Update Code first, then Soft Update Code."""
     cfg = db.query(BackendConfig).filter(BackendConfig.id == 1).first()
     if not cfg:
         raise HTTPException(status_code=500, detail="Backend config missing")
 
-    target_code = int(cfg.version_code or 30)
-    policy = (cfg.update_policy or "none").strip().lower()
+    legacy_policy = (cfg.update_policy or "none").strip().lower()
+    soft_enabled = bool(cfg.soft_update_enabled) if cfg.soft_update_enabled is not None else (legacy_policy == "soft")
+    soft_code = int(cfg.soft_update_version_code or cfg.version_code or 30)
+    force_enabled = bool(cfg.force_update_enabled) if cfg.force_update_enabled is not None else (legacy_policy == "force")
+    force_code = int(cfg.force_update_version_code or 25)
+
     plat = (platform or "android").strip().lower() or "android"
     android_url = (cfg.android_store_url or cfg.update_url or "https://play.google.com/store/apps/details?id=in.co.dailycab").strip()
     ios_url = (cfg.ios_store_url or cfg.update_url or "https://apps.apple.com/app/dailycab").strip()
     store_url = ios_url if plat == "ios" else android_url
 
+    soft_msg = (cfg.soft_update_message or cfg.update_message or "A new update of DailyCab is available. Tap OK to continue.").strip()
+    force_msg = (cfg.force_update_message or cfg.update_message or "Please update the DailyCab application from the store to continue.").strip()
+
     update_type = "none"
-    if version_code is not None and policy in ("soft", "force") and int(version_code) <= target_code:
-        update_type = policy
+    if version_code is not None:
+        if force_enabled and int(version_code) <= force_code:
+            update_type = "force"
+        elif soft_enabled and int(version_code) <= soft_code:
+            update_type = "soft"
 
     return AppSplashConfigOut(
         ok=True,
         client_version_code=version_code,
-        version_code=target_code,
+        version_code=max(soft_code, force_code),
+        soft_update_enabled=soft_enabled,
+        soft_update_version_code=soft_code,
+        force_update_enabled=force_enabled,
+        force_update_version_code=force_code,
         platform=plat,
-        update_policy=policy,
+        update_policy="force" if force_enabled else ("soft" if soft_enabled else "none"),
         update_type=update_type,
         soft_update=(update_type == "soft"),
         force_update=(update_type == "force"),
-        update_message=cfg.update_message or "You need to update the DailyCab application to the latest version.",
+        update_message=force_msg if update_type == "force" else soft_msg,
+        soft_update_message=soft_msg,
+        force_update_message=force_msg,
         android_store_url=android_url,
         ios_store_url=ios_url,
         store_url=store_url,
@@ -98,6 +114,12 @@ def update_backend_rules(
     version_fields_sent = any(
         val is not None
         for val in (
+            payload.soft_update_enabled,
+            payload.soft_update_version_code,
+            payload.force_update_enabled,
+            payload.force_update_version_code,
+            payload.soft_update_message,
+            payload.force_update_message,
             payload.version_code,
             payload.update_policy,
             payload.update_message,
@@ -108,11 +130,27 @@ def update_backend_rules(
     )
     if version_fields_sent:
         if current_user.role != "superadmin":
-            raise HTTPException(status_code=403, detail="Only Super Admin can configure app version code & update policy.")
+            raise HTTPException(status_code=403, detail="Only Super Admin can configure app version codes & update policy.")
+        if payload.soft_update_enabled is not None:
+            cfg.soft_update_enabled = bool(payload.soft_update_enabled)
+        if payload.soft_update_version_code is not None:
+            cfg.soft_update_version_code = int(payload.soft_update_version_code)
+        if payload.force_update_enabled is not None:
+            cfg.force_update_enabled = bool(payload.force_update_enabled)
+        if payload.force_update_version_code is not None:
+            cfg.force_update_version_code = int(payload.force_update_version_code)
+        if payload.soft_update_message is not None:
+            cfg.soft_update_message = payload.soft_update_message.strip()
+        if payload.force_update_message is not None:
+            cfg.force_update_message = payload.force_update_message.strip()
         if payload.version_code is not None:
             cfg.version_code = int(payload.version_code)
+        else:
+            cfg.version_code = max(int(cfg.soft_update_version_code or 30), int(cfg.force_update_version_code or 25))
         if payload.update_policy is not None:
             cfg.update_policy = payload.update_policy.strip().lower()
+        else:
+            cfg.update_policy = "force" if cfg.force_update_enabled else ("soft" if cfg.soft_update_enabled else "none")
         if payload.update_message is not None:
             cfg.update_message = payload.update_message.strip()
         if payload.android_store_url is not None:

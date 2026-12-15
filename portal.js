@@ -3194,25 +3194,46 @@
       showToast('Only Super Admin can change app version policy.', 'error');
       return;
     }
-    const rawCode = (document.getElementById('cfg-version-code')?.value || '').trim();
-    const versionCode = parseInt(rawCode, 10);
-    const policyInput = (document.getElementById('cfg-update-policy')?.value || 'none').trim().toLowerCase();
-    const msgInput = (document.getElementById('cfg-update-message')?.value || '').trim();
+
+    const softEnabled = Boolean(document.getElementById('cfg-soft-enabled')?.checked);
+    const rawSoftCode = (document.getElementById('cfg-soft-code')?.value || '').trim();
+    const softCode = parseInt(rawSoftCode, 10);
+    const softMsg = (document.getElementById('cfg-soft-message')?.value || '').trim();
+
+    const forceEnabled = Boolean(document.getElementById('cfg-force-enabled')?.checked);
+    const rawForceCode = (document.getElementById('cfg-force-code')?.value || '').trim();
+    const forceCode = parseInt(rawForceCode, 10);
+    const forceMsg = (document.getElementById('cfg-force-message')?.value || '').trim();
+
     const androidUrlInput = (document.getElementById('cfg-android-store-url')?.value || '').trim();
     const iosUrlInput = (document.getElementById('cfg-ios-store-url')?.value || '').trim();
 
-    if (!/^\d+$/.test(rawCode) || !Number.isFinite(versionCode) || versionCode < 1) {
-      showToast('Version Code must be a positive integer (e.g. 30).', 'error');
+    if (!/^\d+$/.test(rawSoftCode) || !Number.isFinite(softCode) || softCode < 1) {
+      showToast('Soft Update Version Code must be a positive integer (e.g. 30).', 'error');
       return;
     }
-    state.backendConfig.versionCode = versionCode;
-    state.backendConfig.updatePolicy = ['none', 'soft', 'force'].includes(policyInput) ? policyInput : 'none';
-    if (msgInput) state.backendConfig.updateMessage = msgInput;
+    if (!/^\d+$/.test(rawForceCode) || !Number.isFinite(forceCode) || forceCode < 1) {
+      showToast('Force Update Version Code must be a positive integer (e.g. 25).', 'error');
+      return;
+    }
+
+    state.backendConfig.softUpdateEnabled = softEnabled;
+    state.backendConfig.softUpdateVersionCode = softCode;
+    state.backendConfig.forceUpdateEnabled = forceEnabled;
+    state.backendConfig.forceUpdateVersionCode = forceCode;
+    if (softMsg) state.backendConfig.softUpdateMessage = softMsg;
+    if (forceMsg) state.backendConfig.forceUpdateMessage = forceMsg;
+    state.backendConfig.versionCode = Math.max(softCode, forceCode);
+    state.backendConfig.updatePolicy = forceEnabled ? 'force' : (softEnabled ? 'soft' : 'none');
     if (androidUrlInput) state.backendConfig.androidStoreUrl = androidUrlInput;
     if (iosUrlInput) state.backendConfig.iosStoreUrl = iosUrlInput;
     state.backendConfig.updateUrl = state.backendConfig.androidStoreUrl || state.backendConfig.iosStoreUrl;
 
-    showToast(`Version Code ${versionCode} (${state.backendConfig.updatePolicy.toUpperCase()}) saved!`, 'success');
+    if (softEnabled && forceEnabled && forceCode > softCode) {
+      showToast(`Saved! Note: Force Code (${forceCode}) overrides Soft Code (${softCode}) because checks use <= threshold.`, 'info');
+    } else {
+      showToast('App version & Soft/Force update settings saved!', 'success');
+    }
     saveAndRender();
   };
 
@@ -3227,13 +3248,24 @@
       : (Store.REJECTION_REASONS || [])).length;
     const rateCount = (state.backendConfig.parcelWeights || []).length;
     const cityCount = Object.keys(state.backendConfig.routePoints || {}).length;
-    const versionCode = Number(state.backendConfig.versionCode || Store.APP_META.versionCode || 30);
-    const updatePolicy = ['none', 'soft', 'force'].includes(String(state.backendConfig.updatePolicy || '').toLowerCase())
-      ? String(state.backendConfig.updatePolicy).toLowerCase()
-      : 'none';
-    const updateMsg = state.backendConfig.updateMessage || 'You need to update the DailyCab application to the latest version.';
+
+    const softEnabled = state.backendConfig.softUpdateEnabled !== undefined
+      ? Boolean(state.backendConfig.softUpdateEnabled)
+      : state.backendConfig.updatePolicy === 'soft';
+    const softCode = Number(state.backendConfig.softUpdateVersionCode || state.backendConfig.versionCode || Store.APP_META.versionCode || 30);
+    const forceEnabled = state.backendConfig.forceUpdateEnabled !== undefined
+      ? Boolean(state.backendConfig.forceUpdateEnabled)
+      : state.backendConfig.updatePolicy === 'force';
+    const forceCode = Number(state.backendConfig.forceUpdateVersionCode || 25);
+    const softMsg = state.backendConfig.softUpdateMessage || state.backendConfig.updateMessage || 'A new update of DailyCab is available. Tap OK to continue.';
+    const forceMsg = state.backendConfig.forceUpdateMessage || state.backendConfig.updateMessage || 'Please update the DailyCab application from the store to continue.';
     const androidStoreUrl = state.backendConfig.androidStoreUrl || state.backendConfig.updateUrl || 'https://play.google.com/store/apps/details?id=in.co.dailycab';
     const iosStoreUrl = state.backendConfig.iosStoreUrl || 'https://apps.apple.com/app/dailycab';
+
+    const versionBadgeParts = [];
+    if (forceEnabled) versionBadgeParts.push(`Force ≤ ${forceCode}`);
+    if (softEnabled) versionBadgeParts.push(`Soft ≤ ${softCode}`);
+    const versionBadge = versionBadgeParts.length ? versionBadgeParts.join(' • ') : 'Disabled';
 
     const menuRows = [
       {
@@ -3281,8 +3313,8 @@
       menuRows.push({
         id: 'version',
         label: 'App Version',
-        desc: 'Soft update & force update version code control',
-        badge: `Code ${versionCode}`,
+        desc: 'Soft update & force update version codes',
+        badge: versionBadge,
         icon: 'fa-code-branch',
         iconBox: 'bg-indigo-50 text-indigo-700'
       });
@@ -3532,14 +3564,14 @@
       `;
     } else if (adminRulesTab === 'version' && isSuperAdmin) {
       bodyHtml = `
-        <form onsubmit="saveAppVersionPolicy(event)" class="futuristic-card rounded-3xl p-5 sm:p-6 space-y-4 max-w-3xl">
+        <form onsubmit="saveAppVersionPolicy(event)" class="futuristic-card rounded-3xl p-5 sm:p-6 space-y-5 max-w-3xl">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h2 class="font-display font-bold text-base text-brand-blueDeep">
-                <i class="fa-solid fa-code-branch mr-1.5 text-brand-blue"></i>App Version Code &amp; Update Policy (Super Admin Only)
+                <i class="fa-solid fa-code-branch mr-1.5 text-brand-blue"></i>Soft &amp; Force Update Version Codes (Super Admin Only)
               </h2>
               <p class="text-[11px] text-slate-600">
-                Called on splash screen via <code>dailycab_get_app_config</code> / <code>/config/app-config</code>. Triggers when user build has <code>version_code &le;</code> configured code.
+                Splash API checks Force Code first (<code>client &le; Force Code</code> &rarr; blocking Store Update), then Soft Code (<code>client &le; Soft Code</code> &rarr; OK dialog).
               </p>
             </div>
             <span class="self-start sm:self-auto px-2.5 py-1 rounded-full bg-blue-50 border border-blue-200 text-[11px] font-bold text-brand-blue">
@@ -3547,31 +3579,53 @@
             </span>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Version Code (Integer) <span class="text-rose-600">*</span></label>
-              <input id="cfg-version-code" type="number" min="1" step="1" required value="${versionCode}" placeholder="e.g. 30"
-                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm font-mono text-slate-900">
-              <p class="text-[11px] text-slate-500 mt-1">Applies to builds with version code &le; this integer (e.g. 30).</p>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <!-- Force Update Version Code -->
+            <div class="p-4 rounded-2xl bg-rose-50/70 border border-rose-200 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-display font-bold text-sm text-rose-800">Force Update</span>
+                <label class="inline-flex items-center gap-2 text-xs font-bold text-rose-800 cursor-pointer">
+                  <input id="cfg-force-enabled" type="checkbox" ${forceEnabled ? 'checked' : ''} class="accent-rose-600 w-4 h-4">
+                  <span>Enabled</span>
+                </label>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Force Update Version Code *</label>
+                <input id="cfg-force-code" type="number" min="1" step="1" required value="${forceCode}" placeholder="e.g. 25"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-rose-200 text-sm font-mono text-slate-900">
+                <p class="text-[11px] text-slate-600 mt-1">Builds &le; this code see a blocking dialog with an <strong>Update</strong> button.</p>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Force Update Message</label>
+                <input id="cfg-force-message" type="text" required value="${escapeHtml(forceMsg)}"
+                  class="w-full px-3 py-2 rounded-xl bg-white border border-rose-200 text-xs text-slate-900">
+              </div>
             </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Update Enforcement <span class="text-rose-600">*</span></label>
-              <select id="cfg-update-policy"
-                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
-                <option value="none" ${updatePolicy === 'none' ? 'selected' : ''}>Disabled (No Update Dialog)</option>
-                <option value="soft" ${updatePolicy === 'soft' ? 'selected' : ''}>Soft Update (Dialog with OK button)</option>
-                <option value="force" ${updatePolicy === 'force' ? 'selected' : ''}>Force Update (Dialog with Update &rarr; Store URL)</option>
-              </select>
+
+            <!-- Soft Update Version Code -->
+            <div class="p-4 rounded-2xl bg-blue-50/70 border border-blue-200 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-display font-bold text-sm text-brand-blueDeep">Soft Update</span>
+                <label class="inline-flex items-center gap-2 text-xs font-bold text-brand-blue cursor-pointer">
+                  <input id="cfg-soft-enabled" type="checkbox" ${softEnabled ? 'checked' : ''} class="accent-blue-600 w-4 h-4">
+                  <span>Enabled</span>
+                </label>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Soft Update Version Code *</label>
+                <input id="cfg-soft-code" type="number" min="1" step="1" required value="${softCode}" placeholder="e.g. 30"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-blue-200 text-sm font-mono text-slate-900">
+                <p class="text-[11px] text-slate-600 mt-1">Builds &le; this code (and &gt; Force Code) see an <strong>OK</strong> dialog.</p>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Soft Update Message</label>
+                <input id="cfg-soft-message" type="text" required value="${escapeHtml(softMsg)}"
+                  class="w-full px-3 py-2 rounded-xl bg-white border border-blue-200 text-xs text-slate-900">
+              </div>
             </div>
           </div>
 
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Update Dialog Message</label>
-            <input id="cfg-update-message" type="text" required value="${escapeHtml(updateMsg)}"
-              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Google Play Store URL (Android)</label>
               <input id="cfg-android-store-url" type="url" required value="${escapeHtml(androidStoreUrl)}" placeholder="https://play.google.com/store/apps/details?id=..."

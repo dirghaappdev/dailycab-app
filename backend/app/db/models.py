@@ -155,6 +155,20 @@ class BackendConfig(Base):
             "Other",
         ],
     )
+    soft_update_enabled = Column(Boolean, nullable=False, default=False)
+    soft_update_version_code = Column(Integer, nullable=False, default=30)
+    force_update_enabled = Column(Boolean, nullable=False, default=False)
+    force_update_version_code = Column(Integer, nullable=False, default=25)
+    soft_update_message = Column(
+        Text,
+        nullable=False,
+        default="A new update of DailyCab is available. Tap OK to continue.",
+    )
+    force_update_message = Column(
+        Text,
+        nullable=False,
+        default="Please update the DailyCab application from the store to continue.",
+    )
     version_code = Column(Integer, nullable=False, default=30)
     update_policy = Column(String(16), nullable=False, default="none")
     update_message = Column(

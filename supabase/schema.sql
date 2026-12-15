@@ -131,6 +131,12 @@ CREATE TABLE IF NOT EXISTS public.backend_config (
   popular_cities JSONB NOT NULL DEFAULT '[]'::jsonb,
   route_points JSONB NOT NULL DEFAULT '{}'::jsonb,
   rejection_reasons JSONB NOT NULL DEFAULT '["Passenger Not Reachable","Duplicate Booking","Travel Plan Cancelled","Seats / Cab Unavailable","Pickup Point Out of Route","Other"]'::jsonb,
+  soft_update_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  soft_update_version_code INTEGER NOT NULL DEFAULT 30,
+  force_update_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  force_update_version_code INTEGER NOT NULL DEFAULT 25,
+  soft_update_message TEXT NOT NULL DEFAULT 'A new update of DailyCab is available. Tap OK to continue.',
+  force_update_message TEXT NOT NULL DEFAULT 'Please update the DailyCab application from the store to continue.',
   version_code INTEGER NOT NULL DEFAULT 30,
   update_policy TEXT NOT NULL DEFAULT 'none',
   update_message TEXT NOT NULL DEFAULT 'You need to update the DailyCab application to the latest version.',
@@ -142,6 +148,12 @@ CREATE TABLE IF NOT EXISTS public.backend_config (
 
 ALTER TABLE public.backend_config
   ADD COLUMN IF NOT EXISTS rejection_reasons JSONB NOT NULL DEFAULT '["Passenger Not Reachable","Duplicate Booking","Travel Plan Cancelled","Seats / Cab Unavailable","Pickup Point Out of Route","Other"]'::jsonb,
+  ADD COLUMN IF NOT EXISTS soft_update_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS soft_update_version_code INTEGER NOT NULL DEFAULT 30,
+  ADD COLUMN IF NOT EXISTS force_update_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS force_update_version_code INTEGER NOT NULL DEFAULT 25,
+  ADD COLUMN IF NOT EXISTS soft_update_message TEXT NOT NULL DEFAULT 'A new update of DailyCab is available. Tap OK to continue.',
+  ADD COLUMN IF NOT EXISTS force_update_message TEXT NOT NULL DEFAULT 'Please update the DailyCab application from the store to continue.',
   ADD COLUMN IF NOT EXISTS version_code INTEGER NOT NULL DEFAULT 30,
   ADD COLUMN IF NOT EXISTS update_policy TEXT NOT NULL DEFAULT 'none',
   ADD COLUMN IF NOT EXISTS update_message TEXT NOT NULL DEFAULT 'You need to update the DailyCab application to the latest version.',
@@ -890,38 +902,62 @@ SET search_path = public
 AS $$
 DECLARE
   v_cfg public.backend_config%ROWTYPE;
-  v_target_code INTEGER;
-  v_policy TEXT;
+  v_soft_enabled BOOLEAN;
+  v_soft_code INTEGER;
+  v_force_enabled BOOLEAN;
+  v_force_code INTEGER;
   v_plat TEXT := LOWER(COALESCE(NULLIF(TRIM(p_platform), ''), 'android'));
   v_update_type TEXT := 'none';
   v_android_url TEXT;
   v_ios_url TEXT;
   v_store_url TEXT;
+  v_soft_msg TEXT;
+  v_force_msg TEXT;
+  v_effective_msg TEXT;
 BEGIN
   SELECT * INTO v_cfg FROM public.backend_config WHERE id = 1 LIMIT 1;
 
-  v_target_code := COALESCE(v_cfg.version_code, 30);
-  v_policy := LOWER(COALESCE(NULLIF(TRIM(v_cfg.update_policy), ''), 'none'));
+  v_soft_enabled := COALESCE(v_cfg.soft_update_enabled, false);
+  v_soft_code := COALESCE(v_cfg.soft_update_version_code, v_cfg.version_code, 30);
+  v_force_enabled := COALESCE(v_cfg.force_update_enabled, false);
+  v_force_code := COALESCE(v_cfg.force_update_version_code, 25);
+
   v_android_url := COALESCE(NULLIF(TRIM(v_cfg.android_store_url), ''), NULLIF(TRIM(v_cfg.update_url), ''), 'https://play.google.com/store/apps/details?id=in.co.dailycab');
   v_ios_url := COALESCE(NULLIF(TRIM(v_cfg.ios_store_url), ''), NULLIF(TRIM(v_cfg.update_url), ''), 'https://apps.apple.com/app/dailycab');
   v_store_url := CASE WHEN v_plat = 'ios' THEN v_ios_url ELSE v_android_url END;
 
-  IF p_client_version_code IS NOT NULL AND v_policy IN ('soft', 'force') THEN
-    IF p_client_version_code <= v_target_code THEN
-      v_update_type := v_policy;
+  v_soft_msg := COALESCE(NULLIF(TRIM(v_cfg.soft_update_message), ''), NULLIF(TRIM(v_cfg.update_message), ''), 'A new update of DailyCab is available. Tap OK to continue.');
+  v_force_msg := COALESCE(NULLIF(TRIM(v_cfg.force_update_message), ''), NULLIF(TRIM(v_cfg.update_message), ''), 'Please update the DailyCab application from the store to continue.');
+
+  IF p_client_version_code IS NOT NULL THEN
+    IF v_force_enabled AND p_client_version_code <= v_force_code THEN
+      v_update_type := 'force';
+    ELSIF v_soft_enabled AND p_client_version_code <= v_soft_code THEN
+      v_update_type := 'soft';
     END IF;
   END IF;
+
+  v_effective_msg := CASE
+    WHEN v_update_type = 'force' THEN v_force_msg
+    ELSE v_soft_msg
+  END;
 
   RETURN jsonb_build_object(
     'ok', true,
     'client_version_code', p_client_version_code,
-    'version_code', v_target_code,
+    'version_code', GREATEST(v_soft_code, v_force_code),
+    'soft_update_enabled', v_soft_enabled,
+    'soft_update_version_code', v_soft_code,
+    'force_update_enabled', v_force_enabled,
+    'force_update_version_code', v_force_code,
     'platform', v_plat,
-    'update_policy', v_policy,
+    'update_policy', CASE WHEN v_force_enabled THEN 'force' WHEN v_soft_enabled THEN 'soft' ELSE 'none' END,
     'update_type', v_update_type,
     'soft_update', (v_update_type = 'soft'),
     'force_update', (v_update_type = 'force'),
-    'update_message', COALESCE(NULLIF(TRIM(v_cfg.update_message), ''), 'You need to update the DailyCab application to the latest version.'),
+    'update_message', v_effective_msg,
+    'soft_update_message', v_soft_msg,
+    'force_update_message', v_force_msg,
     'android_store_url', v_android_url,
     'ios_store_url', v_ios_url,
     'store_url', v_store_url,

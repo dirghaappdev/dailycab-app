@@ -257,6 +257,12 @@ class BackendConfigOut(BaseModel):
     alternative_travel_baseline_per_trip: int
     route_points: Dict[str, List[str]] = Field(default_factory=dict)
     rejection_reasons: List[str] = Field(default_factory=list)
+    soft_update_enabled: bool = False
+    soft_update_version_code: int = 30
+    force_update_enabled: bool = False
+    force_update_version_code: int = 25
+    soft_update_message: str = "A new update of DailyCab is available. Tap OK to continue."
+    force_update_message: str = "Please update the DailyCab application from the store to continue."
     version_code: int = 30
     update_policy: str = "none"
     update_message: str = "You need to update the DailyCab application to the latest version."
@@ -273,6 +279,12 @@ class BackendConfigUpdateRequest(BaseModel):
     alternative_travel_baseline_per_trip: Optional[int] = None
     route_points: Optional[Dict[str, List[str]]] = None
     rejection_reasons: Optional[List[str]] = None
+    soft_update_enabled: Optional[bool] = None
+    soft_update_version_code: Optional[int] = Field(default=None, ge=1)
+    force_update_enabled: Optional[bool] = None
+    force_update_version_code: Optional[int] = Field(default=None, ge=1)
+    soft_update_message: Optional[str] = None
+    force_update_message: Optional[str] = None
     version_code: Optional[int] = Field(default=None, ge=1)
     update_policy: Optional[str] = Field(default=None, pattern="^(none|soft|force)$")
     update_message: Optional[str] = None
@@ -285,12 +297,18 @@ class AppSplashConfigOut(BaseModel):
     ok: bool = True
     client_version_code: Optional[int] = None
     version_code: int
+    soft_update_enabled: bool
+    soft_update_version_code: int
+    force_update_enabled: bool
+    force_update_version_code: int
     platform: str = "android"
     update_policy: str
     update_type: str  # none | soft | force
     soft_update: bool
     force_update: bool
     update_message: str
+    soft_update_message: str
+    force_update_message: str
     android_store_url: str
     ios_store_url: str
     store_url: str

@@ -231,13 +231,20 @@ export default function AdminRulesSection({ config, isSuperAdmin, onSaveConfig }
   const [spotDrafts, setSpotDrafts] = useState<Record<string, string>>({});
   const [editingSpot, setEditingSpot] = useState<{ city: string; idx: number; value: string } | null>(null);
 
-  // App Version state
-  const [versionCode, setVersionCode] = useState(Number(config.version_code || 30));
-  const [updatePolicy, setUpdatePolicy] = useState<'none' | 'soft' | 'force'>(
-    config.update_policy === 'soft' || config.update_policy === 'force' ? config.update_policy : 'none'
+  // App Version state (separate Force Update & Soft Update version codes)
+  const [softEnabled, setSoftEnabled] = useState(
+    config.soft_update_enabled !== undefined ? Boolean(config.soft_update_enabled) : config.update_policy === 'soft'
   );
-  const [updateMsg, setUpdateMsg] = useState(
-    config.update_message || 'You need to update the DailyCab application to the latest version.'
+  const [softCode, setSoftCode] = useState(Number(config.soft_update_version_code || config.version_code || 30));
+  const [softMsg, setSoftMsg] = useState(
+    config.soft_update_message || config.update_message || 'A new update of DailyCab is available. Tap OK to continue.'
+  );
+  const [forceEnabled, setForceEnabled] = useState(
+    config.force_update_enabled !== undefined ? Boolean(config.force_update_enabled) : config.update_policy === 'force'
+  );
+  const [forceCode, setForceCode] = useState(Number(config.force_update_version_code || 25));
+  const [forceMsg, setForceMsg] = useState(
+    config.force_update_message || config.update_message || 'Please update the DailyCab application from the store to continue.'
   );
   const [androidStoreUrl, setAndroidStoreUrl] = useState(
     config.android_store_url || config.update_url || 'https://play.google.com/store/apps/details?id=in.co.dailycab'
@@ -248,7 +255,10 @@ export default function AdminRulesSection({ config, isSuperAdmin, onSaveConfig }
 
   const reasons = config.rejection_reasons && config.rejection_reasons.length > 0 ? config.rejection_reasons : [...REJECTION_REASONS];
   const routePoints = config.route_points || {};
-  const configuredVersionCode = Number(config.version_code || 30);
+  const badgeParts: string[] = [];
+  if (forceEnabled) badgeParts.push(`Force ≤ ${forceCode}`);
+  if (softEnabled) badgeParts.push(`Soft ≤ ${softCode}`);
+  const versionBadge = badgeParts.length ? badgeParts.join(' • ') : 'Disabled';
 
   const menuRows: Array<{ id: RulesSubTab; label: string; desc: string; badge: string }> = [
     { id: 'booking', label: 'Booking Rules', desc: 'Passenger seat booking rules & mandatory checks', badge: `${config.booking_rules.length} rules` },
@@ -261,8 +271,8 @@ export default function AdminRulesSection({ config, isSuperAdmin, onSaveConfig }
     menuRows.push({
       id: 'version',
       label: 'App Version',
-      desc: 'Soft update & force update version code control',
-      badge: `Code ${configuredVersionCode}`,
+      desc: 'Soft update & force update version codes',
+      badge: versionBadge,
     });
   }
 
@@ -522,39 +532,59 @@ export default function AdminRulesSection({ config, isSuperAdmin, onSaveConfig }
       {subTab === 'version' && isSuperAdmin && (
         <form onSubmit={(e) => {
           e.preventDefault();
+          const sCode = Math.max(1, Math.floor(Number(softCode) || 30));
+          const fCode = Math.max(1, Math.floor(Number(forceCode) || 25));
           onSaveConfig({
-            version_code: Math.max(1, Math.floor(Number(versionCode) || 30)),
-            update_policy: updatePolicy,
-            update_message: updateMsg.trim(),
+            soft_update_enabled: softEnabled,
+            soft_update_version_code: sCode,
+            soft_update_message: softMsg.trim(),
+            force_update_enabled: forceEnabled,
+            force_update_version_code: fCode,
+            force_update_message: forceMsg.trim(),
+            version_code: Math.max(sCode, fCode),
+            update_policy: forceEnabled ? 'force' : (softEnabled ? 'soft' : 'none'),
             android_store_url: androidStoreUrl.trim(),
             ios_store_url: iosStoreUrl.trim(),
             update_url: androidStoreUrl.trim(),
-          }, `Version Code ${versionCode} (${updatePolicy.toUpperCase()}) saved!`);
+          }, 'App version & Soft/Force update settings saved!');
         }} className="futuristic-card rounded-3xl p-5 space-y-4 max-w-3xl">
           <div className="flex justify-between items-center">
-            <div className="text-sm font-bold text-brand-blueDeep">App Version Code &amp; Update Policy (Super Admin Only)</div>
+            <div className="text-sm font-bold text-brand-blueDeep">Soft &amp; Force Update Version Codes (Super Admin Only)</div>
             <span className="text-[11px] font-mono text-brand-blue">/api/v1/config/app-config</span>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-700 mb-1">Version Code (Integer) *</label>
-              <input type="number" min={1} step={1} required value={versionCode} onChange={(e) => setVersionCode(Number(e.target.value))}
-                className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-blue-200 text-xs font-mono text-slate-900" />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="p-4 rounded-2xl bg-rose-50/70 border border-rose-200 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-sm text-rose-800">Force Update</span>
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-rose-800 cursor-pointer">
+                  <input type="checkbox" checked={forceEnabled} onChange={(e) => setForceEnabled(e.target.checked)} />
+                  <span>Enabled</span>
+                </label>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">Force Update Version Code *</label>
+                <input type="number" min={1} step={1} required value={forceCode} onChange={(e) => setForceCode(Number(e.target.value))}
+                  className="w-full px-3 py-2 rounded-xl bg-white border border-rose-200 text-xs font-mono text-slate-900" />
+              </div>
+              <input type="text" required value={forceMsg} onChange={(e) => setForceMsg(e.target.value)} placeholder="Force Update Message"
+                className="w-full px-3 py-2 rounded-xl bg-white border border-rose-200 text-xs text-slate-900" />
             </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-700 mb-1">Update Enforcement *</label>
-              <select value={updatePolicy} onChange={(e) => setUpdatePolicy(e.target.value as 'none' | 'soft' | 'force')}
-                className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-blue-200 text-xs text-slate-900">
-                <option value="none">Disabled (No Update Dialog)</option>
-                <option value="soft">Soft Update (Dialog with OK button)</option>
-                <option value="force">Force Update (Dialog with Update &rarr; Store URL)</option>
-              </select>
+            <div className="p-4 rounded-2xl bg-blue-50/70 border border-blue-200 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-sm text-brand-blueDeep">Soft Update</span>
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-brand-blue cursor-pointer">
+                  <input type="checkbox" checked={softEnabled} onChange={(e) => setSoftEnabled(e.target.checked)} />
+                  <span>Enabled</span>
+                </label>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">Soft Update Version Code *</label>
+                <input type="number" min={1} step={1} required value={softCode} onChange={(e) => setSoftCode(Number(e.target.value))}
+                  className="w-full px-3 py-2 rounded-xl bg-white border border-blue-200 text-xs font-mono text-slate-900" />
+              </div>
+              <input type="text" required value={softMsg} onChange={(e) => setSoftMsg(e.target.value)} placeholder="Soft Update Message"
+                className="w-full px-3 py-2 rounded-xl bg-white border border-blue-200 text-xs text-slate-900" />
             </div>
-          </div>
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-700 mb-1">Update Dialog Message</label>
-            <input type="text" required value={updateMsg} onChange={(e) => setUpdateMsg(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-blue-200 text-xs text-slate-900" />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>

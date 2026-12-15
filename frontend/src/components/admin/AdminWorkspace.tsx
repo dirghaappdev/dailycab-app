@@ -246,7 +246,26 @@ export default function AdminWorkspace({ activeTab }: Props) {
       rejection_reasons: partial.rejection_reasons ?? config.rejection_reasons,
       route_points: partial.route_points ?? config.route_points,
     };
-    if (isSuperAdmin && (partial.version_code !== undefined || partial.update_policy !== undefined || partial.update_message !== undefined || partial.android_store_url !== undefined || partial.ios_store_url !== undefined || partial.update_url !== undefined)) {
+    if (isSuperAdmin && (
+      partial.soft_update_enabled !== undefined ||
+      partial.soft_update_version_code !== undefined ||
+      partial.force_update_enabled !== undefined ||
+      partial.force_update_version_code !== undefined ||
+      partial.soft_update_message !== undefined ||
+      partial.force_update_message !== undefined ||
+      partial.version_code !== undefined ||
+      partial.update_policy !== undefined ||
+      partial.update_message !== undefined ||
+      partial.android_store_url !== undefined ||
+      partial.ios_store_url !== undefined ||
+      partial.update_url !== undefined
+    )) {
+      payload.soft_update_enabled = partial.soft_update_enabled;
+      payload.soft_update_version_code = partial.soft_update_version_code;
+      payload.force_update_enabled = partial.force_update_enabled;
+      payload.force_update_version_code = partial.force_update_version_code;
+      payload.soft_update_message = partial.soft_update_message;
+      payload.force_update_message = partial.force_update_message;
       payload.version_code = partial.version_code;
       payload.update_policy = partial.update_policy;
       payload.update_message = partial.update_message;

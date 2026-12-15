@@ -192,13 +192,17 @@
           { id: 'Perishable', label: 'Perishable / Food', multiplier: 1.15 }
         ],
         rejectionReasons: [...REJECTION_REASONS],
+        softUpdateEnabled: false,
+        softUpdateVersionCode: APP_META.versionCode,
+        forceUpdateEnabled: false,
+        forceUpdateVersionCode: 25,
+        softUpdateMessage: 'A new update of DailyCab is available. Tap OK to continue.',
+        forceUpdateMessage: 'Please update the DailyCab application from the store to continue.',
         versionCode: APP_META.versionCode,
         updatePolicy: 'none',
         updateMessage: 'You need to update the DailyCab application to the latest version.',
         androidStoreUrl: 'https://play.google.com/store/apps/details?id=in.co.dailycab',
         iosStoreUrl: 'https://apps.apple.com/app/dailycab',
-        latestVersionName: APP_META.version,
-        minSupportedVersionName: APP_META.version,
         updateUrl: 'https://play.google.com/store/apps/details?id=in.co.dailycab',
         // Comparison baseline for passenger savings analytics
         alternativeTravelBaselinePerTrip: 1150, // average private cab share / multi-leg bus+auto cost
@@ -334,6 +338,12 @@
       popularCities: 'popular_cities',
       routePoints: 'route_points',
       rejectionReasons: 'rejection_reasons',
+      softUpdateEnabled: 'soft_update_enabled',
+      softUpdateVersionCode: 'soft_update_version_code',
+      forceUpdateEnabled: 'force_update_enabled',
+      forceUpdateVersionCode: 'force_update_version_code',
+      softUpdateMessage: 'soft_update_message',
+      forceUpdateMessage: 'force_update_message',
       versionCode: 'version_code',
       updatePolicy: 'update_policy',
       updateMessage: 'update_message',
@@ -601,9 +611,15 @@
       const cfgSerialized = JSON.stringify(cfgRow);
       if (replaceAll || cloudSnapshot.backendConfig !== cfgSerialized) {
         let { error } = await supabaseClient.from('backend_config').upsert(cfgRow);
-        if (error && /rejection_reasons|version_code|android_store_url|ios_store_url|update_policy|update_message|update_url/.test(String(error.message || ''))) {
+        if (error && /rejection_reasons|soft_update_enabled|soft_update_version_code|force_update_enabled|force_update_version_code|soft_update_message|force_update_message|version_code|android_store_url|ios_store_url|update_policy|update_message|update_url/.test(String(error.message || ''))) {
           const fallbackCfgRow = { ...cfgRow };
           delete fallbackCfgRow.rejection_reasons;
+          delete fallbackCfgRow.soft_update_enabled;
+          delete fallbackCfgRow.soft_update_version_code;
+          delete fallbackCfgRow.force_update_enabled;
+          delete fallbackCfgRow.force_update_version_code;
+          delete fallbackCfgRow.soft_update_message;
+          delete fallbackCfgRow.force_update_message;
           delete fallbackCfgRow.version_code;
           delete fallbackCfgRow.android_store_url;
           delete fallbackCfgRow.ios_store_url;
@@ -1614,30 +1630,50 @@
   function buildAppConfigResponse(cfg, clientVersionCode = APP_META.versionCode, platform = 'android') {
     const parsedClient = parseInt(clientVersionCode, 10);
     const clientCode = Number.isFinite(parsedClient) ? parsedClient : APP_META.versionCode;
-    const parsedTarget = parseInt(cfg?.versionCode ?? APP_META.versionCode, 10);
-    const targetCode = Number.isFinite(parsedTarget) && parsedTarget > 0 ? parsedTarget : APP_META.versionCode;
-    const rawPolicy = String(cfg?.updatePolicy || 'none').trim().toLowerCase();
-    const policy = ['none', 'soft', 'force'].includes(rawPolicy) ? rawPolicy : 'none';
+    const rawLegacyPolicy = String(cfg?.updatePolicy || 'none').trim().toLowerCase();
+    const softEnabled = cfg?.softUpdateEnabled !== undefined
+      ? Boolean(cfg.softUpdateEnabled)
+      : (rawLegacyPolicy === 'soft');
+    const forceEnabled = cfg?.forceUpdateEnabled !== undefined
+      ? Boolean(cfg.forceUpdateEnabled)
+      : (rawLegacyPolicy === 'force');
+
+    const parsedSoft = parseInt(cfg?.softUpdateVersionCode ?? cfg?.versionCode ?? APP_META.versionCode, 10);
+    const softCode = Number.isFinite(parsedSoft) && parsedSoft > 0 ? parsedSoft : APP_META.versionCode;
+    const parsedForce = parseInt(cfg?.forceUpdateVersionCode ?? 25, 10);
+    const forceCode = Number.isFinite(parsedForce) && parsedForce > 0 ? parsedForce : 25;
+
     const plat = String(platform || 'android').trim().toLowerCase() || 'android';
     const androidUrl = String(cfg?.androidStoreUrl || cfg?.updateUrl || 'https://play.google.com/store/apps/details?id=in.co.dailycab').trim();
     const iosUrl = String(cfg?.iosStoreUrl || cfg?.updateUrl || 'https://apps.apple.com/app/dailycab').trim();
     const storeUrl = plat === 'ios' ? iosUrl : androidUrl;
 
+    const softMsg = String(cfg?.softUpdateMessage || cfg?.updateMessage || 'A new update of DailyCab is available. Tap OK to continue.');
+    const forceMsg = String(cfg?.forceUpdateMessage || cfg?.updateMessage || 'Please update the DailyCab application from the store to continue.');
+
     let updateType = 'none';
-    if ((policy === 'soft' || policy === 'force') && clientCode <= targetCode) {
-      updateType = policy;
+    if (forceEnabled && clientCode <= forceCode) {
+      updateType = 'force';
+    } else if (softEnabled && clientCode <= softCode) {
+      updateType = 'soft';
     }
 
     return {
       ok: true,
       clientVersionCode: clientCode,
-      versionCode: targetCode,
+      versionCode: Math.max(softCode, forceCode),
+      softUpdateEnabled: softEnabled,
+      softUpdateVersionCode: softCode,
+      forceUpdateEnabled: forceEnabled,
+      forceUpdateVersionCode: forceCode,
       platform: plat,
-      updatePolicy: policy,
+      updatePolicy: forceEnabled ? 'force' : (softEnabled ? 'soft' : 'none'),
       updateType,
       softUpdate: updateType === 'soft',
       forceUpdate: updateType === 'force',
-      updateMessage: String(cfg?.updateMessage || 'You need to update the DailyCab application to the latest version.'),
+      updateMessage: updateType === 'force' ? forceMsg : softMsg,
+      softUpdateMessage: softMsg,
+      forceUpdateMessage: forceMsg,
       androidStoreUrl: androidUrl,
       iosStoreUrl: iosUrl,
       storeUrl,
@@ -1665,16 +1701,24 @@
         if (!error && data && data.ok) {
           const androidUrl = data.android_store_url || data.store_url || localCfg.androidStoreUrl;
           const iosUrl = data.ios_store_url || data.store_url || localCfg.iosStoreUrl;
+          const softMsg = data.soft_update_message || data.update_message || localCfg.softUpdateMessage;
+          const forceMsg = data.force_update_message || data.update_message || localCfg.forceUpdateMessage;
           return {
             ok: true,
             clientVersionCode: data.client_version_code ?? effectiveCode,
             versionCode: Number(data.version_code ?? localCfg.versionCode ?? APP_META.versionCode),
+            softUpdateEnabled: Boolean(data.soft_update_enabled),
+            softUpdateVersionCode: Number(data.soft_update_version_code ?? localCfg.softUpdateVersionCode ?? 30),
+            forceUpdateEnabled: Boolean(data.force_update_enabled),
+            forceUpdateVersionCode: Number(data.force_update_version_code ?? localCfg.forceUpdateVersionCode ?? 25),
             platform: data.platform || plat,
             updatePolicy: data.update_policy || 'none',
             updateType: data.update_type || 'none',
             softUpdate: Boolean(data.soft_update),
             forceUpdate: Boolean(data.force_update),
-            updateMessage: data.update_message || localCfg.updateMessage,
+            updateMessage: data.update_message || (data.force_update ? forceMsg : softMsg),
+            softUpdateMessage: softMsg,
+            forceUpdateMessage: forceMsg,
             androidStoreUrl: androidUrl,
             iosStoreUrl: iosUrl,
             storeUrl: data.store_url || (plat === 'ios' ? iosUrl : androidUrl),
