@@ -693,6 +693,10 @@
   }
 
   window.navigateTo = function (tabId) {
+    if (tabId === 'rules' && activeTab !== 'rules') {
+      adminRulesTab = null;
+      adminRulesEditCtx = null;
+    }
     activeTab = tabId;
     renderApp();
     const scrollArea = document.getElementById('app-scroll-area');
@@ -2853,7 +2857,7 @@
   };
 
   // --- Admin Backend Rules & Parcel Pricing Configurator ---
-  let adminRulesTab = 'booking'; // 'booking' | 'rejections' | 'rates' | 'points' | 'version'
+  let adminRulesTab = null; // null (vertical row menu) | 'booking' | 'parcel' | 'rejections' | 'rates' | 'points' | 'version'
   let adminRulesEditCtx = null;  // { section, key, subKey? }
 
   function getRuleArrayBySection(section) {
@@ -2983,9 +2987,11 @@
   }
 
   window.switchAdminRulesTab = function (tabId) {
-    adminRulesTab = tabId || 'booking';
+    adminRulesTab = tabId || null;
     adminRulesEditCtx = null;
     renderApp();
+    const scrollArea = document.getElementById('app-scroll-area');
+    if (scrollArea) scrollArea.scrollTop = 0;
   };
 
   window.startRuleItemEdit = function (section, key, subKey = null) {
@@ -3216,49 +3222,127 @@
   function renderAdminRulesView() {
     const currentUser = getCurrentUser();
     const isSuperAdmin = currentUser && currentUser.role === 'superadmin';
-    const subTabs = [
-      { id: 'booking', label: 'Booking & Parcel Rules', icon: 'fa-list-check' },
-      { id: 'rejections', label: 'Rejection Reasons', icon: 'fa-ban' },
-      { id: 'rates', label: 'Parcel Rates', icon: 'fa-indian-rupee-sign' },
-      { id: 'points', label: 'Pickup & Drop Points', icon: 'fa-location-dot' }
-    ];
-    if (isSuperAdmin) {
-      subTabs.push({ id: 'version', label: 'App Version', icon: 'fa-code-branch' });
-    }
-    if (!subTabs.some(t => t.id === adminRulesTab)) {
-      adminRulesTab = 'booking';
-    }
 
+    const bookingCount = (state.backendConfig.bookingRules || []).length;
+    const parcelCount = (state.backendConfig.parcelRules || []).length;
+    const rejCount = (Array.isArray(state.backendConfig.rejectionReasons) && state.backendConfig.rejectionReasons.length
+      ? state.backendConfig.rejectionReasons
+      : (Store.REJECTION_REASONS || [])).length;
+    const rateCount = (state.backendConfig.parcelWeights || []).length;
+    const cityCount = Object.keys(state.backendConfig.routePoints || {}).length;
     const latestVer = state.backendConfig.latestVersionName || Store.APP_META.version;
     const minVer = state.backendConfig.minSupportedVersionName || latestVer;
     const updatePolicy = state.backendConfig.updatePolicy || 'auto';
     const updateMsg = state.backendConfig.updateMessage || 'A new version of DailyCab is available with faster booking and live updates.';
     const updateUrl = state.backendConfig.updateUrl || 'https://dailycab.co.in/app.html';
 
-    let bodyHtml = '';
-    if (adminRulesTab === 'booking') {
-      bodyHtml = `
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          ${renderStructuredListSection({
-            section: 'bookingRules',
-            title: '<i class="fa-solid fa-car-side mr-1.5"></i>Seat Booking Rules',
-            subtitle: 'Shown to passengers during seat confirmation. Add mandatory or advisory rules.',
-            accentClass: 'text-brand-blue',
-            placeholder: 'e.g. Carry valid photo ID during highway boarding',
-            allowMandatory: true,
-            minItems: 0
-          })}
-          ${renderStructuredListSection({
-            section: 'parcelRules',
-            title: '<i class="fa-solid fa-box-open mr-1.5"></i>Parcel Booking Rules',
-            subtitle: 'Shown before parcel request submission.',
-            accentClass: 'text-lime-900',
-            placeholder: 'e.g. Sender phone must remain reachable until delivery',
-            allowMandatory: true,
-            minItems: 0
-          })}
+    const menuRows = [
+      {
+        id: 'booking',
+        label: 'Booking Rules',
+        desc: 'Passenger seat booking rules & mandatory checks',
+        badge: `${bookingCount} rule${bookingCount === 1 ? '' : 's'}`,
+        icon: 'fa-car-side',
+        iconBox: 'bg-blue-50 text-brand-blue'
+      },
+      {
+        id: 'parcel',
+        label: 'Parcel Rules',
+        desc: 'Parcel packaging, verification & transit rules',
+        badge: `${parcelCount} rule${parcelCount === 1 ? '' : 's'}`,
+        icon: 'fa-box-open',
+        iconBox: 'bg-emerald-50 text-emerald-700'
+      },
+      {
+        id: 'rejections',
+        label: 'Rejection Reasons',
+        desc: 'Reasons required when rejecting a ride or parcel',
+        badge: `${rejCount} reason${rejCount === 1 ? '' : 's'}`,
+        icon: 'fa-ban',
+        iconBox: 'bg-rose-50 text-rose-600'
+      },
+      {
+        id: 'rates',
+        label: 'Parcel Rates',
+        desc: 'Weight slabs & probable fare ranges',
+        badge: `${rateCount} tier${rateCount === 1 ? '' : 's'}`,
+        icon: 'fa-indian-rupee-sign',
+        iconBox: 'bg-amber-50 text-amber-700'
+      },
+      {
+        id: 'points',
+        label: 'Pickup & Drop Points',
+        desc: 'Predefined city boarding and drop-off spots',
+        badge: `${cityCount} cit${cityCount === 1 ? 'y' : 'ies'}`,
+        icon: 'fa-location-dot',
+        iconBox: 'bg-sky-50 text-sky-700'
+      }
+    ];
+    if (isSuperAdmin) {
+      menuRows.push({
+        id: 'version',
+        label: 'App Version',
+        desc: 'Soft update & force update version control',
+        badge: `v${latestVer}`,
+        icon: 'fa-code-branch',
+        iconBox: 'bg-indigo-50 text-indigo-700'
+      });
+    }
+
+    if (!adminRulesTab || !menuRows.some(r => r.id === adminRulesTab)) {
+      return `
+        <div class="space-y-5 max-w-2xl">
+          <div>
+            <h1 class="font-display font-black text-2xl text-brand-blueDeep">Rules, Rates &amp; App Config</h1>
+            <p class="text-xs text-slate-600">Select a category below to manage individual rules, rates, pickup spots, or app version policy.</p>
+          </div>
+
+          <div class="futuristic-card rounded-3xl p-5 sm:p-6 divide-y divide-blue-100 text-sm">
+            ${menuRows.map((row, idx) => `
+              <button type="button" onclick="switchAdminRulesTab('${row.id}')"
+                class="w-full py-3.5 ${idx === 0 ? 'first:pt-1' : ''} ${idx === menuRows.length - 1 ? 'last:pb-1' : ''} flex items-center justify-between gap-3 text-left hover:text-brand-blue transition">
+                <span class="flex items-center gap-3 min-w-0">
+                  <span class="w-9 h-9 rounded-xl ${row.iconBox} flex items-center justify-center shrink-0">
+                    <i class="fa-solid ${row.icon}"></i>
+                  </span>
+                  <span class="min-w-0">
+                    <span class="block font-display font-bold text-brand-blueDeep">${escapeHtml(row.label)}</span>
+                    <span class="block text-xs text-slate-500 truncate">${escapeHtml(row.desc)}</span>
+                  </span>
+                </span>
+                <span class="flex items-center gap-2 shrink-0">
+                  <span class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-bold">${escapeHtml(row.badge)}</span>
+                  <i class="fa-solid fa-chevron-right text-xs text-slate-400"></i>
+                </span>
+              </button>
+            `).join('')}
+          </div>
         </div>
       `;
+    }
+
+    const activeRow = menuRows.find(r => r.id === adminRulesTab);
+    let bodyHtml = '';
+    if (adminRulesTab === 'booking') {
+      bodyHtml = renderStructuredListSection({
+        section: 'bookingRules',
+        title: '<i class="fa-solid fa-car-side mr-1.5"></i>Seat Booking Rules',
+        subtitle: 'Shown to passengers during seat confirmation. Add mandatory or advisory rules.',
+        accentClass: 'text-brand-blue',
+        placeholder: 'e.g. Carry valid photo ID during highway boarding',
+        allowMandatory: true,
+        minItems: 0
+      });
+    } else if (adminRulesTab === 'parcel') {
+      bodyHtml = renderStructuredListSection({
+        section: 'parcelRules',
+        title: '<i class="fa-solid fa-box-open mr-1.5"></i>Parcel Booking Rules',
+        subtitle: 'Shown before parcel request submission.',
+        accentClass: 'text-lime-900',
+        placeholder: 'e.g. Sender phone must remain reachable until delivery',
+        allowMandatory: true,
+        minItems: 0
+      });
     } else if (adminRulesTab === 'rejections') {
       bodyHtml = renderStructuredListSection({
         section: 'rejectionReasons',
@@ -3508,24 +3592,17 @@
     }
 
     return `
-      <div class="space-y-5">
-        <div>
-          <h1 class="font-display font-black text-2xl text-brand-blueDeep">Rules, Rates &amp; App Config</h1>
-          <p class="text-xs text-slate-600">Select a section below to add, edit, or delete individual rules, rejection reasons, rates, pickup spots, or app version policy.</p>
-        </div>
-
-        <div class="flex flex-wrap gap-2 pb-1">
-          ${subTabs.map(t => `
-            <button type="button" onclick="switchAdminRulesTab('${t.id}')"
-              class="px-3.5 py-2 rounded-xl text-xs font-bold transition inline-flex items-center gap-1.5 ${
-                adminRulesTab === t.id
-                  ? 'bg-brand-blue text-white shadow-sm'
-                  : 'bg-white text-slate-600 hover:text-brand-blue border border-blue-200'
-              }">
-              <i class="fa-solid ${t.icon}"></i>
-              <span>${escapeHtml(t.label)}</span>
-            </button>
-          `).join('')}
+      <div class="space-y-5 max-w-3xl">
+        <div class="flex items-center gap-3">
+          <button type="button" onclick="switchAdminRulesTab(null)"
+            class="w-9 h-9 rounded-xl bg-white hover:bg-blue-50 border border-blue-200 text-brand-blueDeep flex items-center justify-center shrink-0 transition"
+            title="Back to Rules &amp; Rates">
+            <i class="fa-solid fa-arrow-left text-sm"></i>
+          </button>
+          <div>
+            <div class="text-[11px] font-bold uppercase tracking-wider text-brand-blue">Rules, Rates &amp; App Config</div>
+            <h1 class="font-display font-black text-2xl text-brand-blueDeep">${escapeHtml(activeRow ? activeRow.label : 'Details')}</h1>
+          </div>
         </div>
 
         ${bodyHtml}

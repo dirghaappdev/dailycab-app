@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { REJECTION_REASONS } from '@/lib/rejectionReasons';
 import type { BackendConfig, ParcelWeightRule } from '@/types';
 
-type RulesSubTab = 'booking' | 'rejections' | 'rates' | 'points' | 'version';
+type RulesSubTab = 'booking' | 'parcel' | 'rejections' | 'rates' | 'points' | 'version';
 
 interface Props {
   config: BackendConfig;
@@ -216,7 +216,7 @@ function StringListEditor({
 }
 
 export default function AdminRulesSection({ config, isSuperAdmin, onSaveConfig }: Props) {
-  const [subTab, setSubTab] = useState<RulesSubTab>('booking');
+  const [subTab, setSubTab] = useState<RulesSubTab | null>(null);
 
   // Rates state
   const [newWeightLabel, setNewWeightLabel] = useState('');
@@ -238,16 +238,25 @@ export default function AdminRulesSection({ config, isSuperAdmin, onSaveConfig }
   const [updateMsg, setUpdateMsg] = useState(config.update_message || 'A new version of DailyCab is available.');
   const [updateUrl, setUpdateUrl] = useState(config.update_url || 'https://dailycab.co.in/app.html');
 
-  const tabs: Array<{ id: RulesSubTab; label: string }> = [
-    { id: 'booking', label: 'Booking & Parcel Rules' },
-    { id: 'rejections', label: 'Rejection Reasons' },
-    { id: 'rates', label: 'Parcel Rates' },
-    { id: 'points', label: 'Pickup & Drop Points' },
-  ];
-  if (isSuperAdmin) tabs.push({ id: 'version', label: 'App Version' });
-
   const reasons = config.rejection_reasons && config.rejection_reasons.length > 0 ? config.rejection_reasons : [...REJECTION_REASONS];
   const routePoints = config.route_points || {};
+  const latestVersionDisplay = config.latest_version_name || config.app_version || '2.0.0';
+
+  const menuRows: Array<{ id: RulesSubTab; label: string; desc: string; badge: string }> = [
+    { id: 'booking', label: 'Booking Rules', desc: 'Passenger seat booking rules & mandatory checks', badge: `${config.booking_rules.length} rules` },
+    { id: 'parcel', label: 'Parcel Rules', desc: 'Parcel packaging, verification & transit rules', badge: `${config.parcel_rules.length} rules` },
+    { id: 'rejections', label: 'Rejection Reasons', desc: 'Reasons required when rejecting a ride or parcel', badge: `${reasons.length} reasons` },
+    { id: 'rates', label: 'Parcel Rates', desc: 'Weight slabs & probable fare ranges', badge: `${config.parcel_weights.length} tiers` },
+    { id: 'points', label: 'Pickup & Drop Points', desc: 'Predefined city boarding and drop-off spots', badge: `${Object.keys(routePoints).length} cities` },
+  ];
+  if (isSuperAdmin) {
+    menuRows.push({
+      id: 'version',
+      label: 'App Version',
+      desc: 'Soft update & force update version control',
+      badge: `v${latestVersionDisplay}`,
+    });
+  }
 
   const handleAddWeight = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -288,45 +297,69 @@ export default function AdminRulesSection({ config, isSuperAdmin, onSaveConfig }
     await onSaveConfig({ route_points: next }, `Added "${spotVal}" to ${key}.`);
   };
 
-  return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-black text-brand-blueDeep">Rules, Rates &amp; App Config</h1>
-        <p className="text-xs text-slate-600">Select a tab below to add, edit, or delete individual rules, rejection reasons, parcel rates, pickup spots, or app version settings.</p>
+  if (!subTab) {
+    return (
+      <div className="space-y-5 max-w-2xl">
+        <div>
+          <h1 className="text-2xl font-black text-brand-blueDeep">Rules, Rates &amp; App Config</h1>
+          <p className="text-xs text-slate-600">Select a category below to manage individual rules, rates, pickup spots, or app version policy.</p>
+        </div>
+        <div className="futuristic-card rounded-3xl p-5 sm:p-6 divide-y divide-blue-100 text-sm">
+          {menuRows.map((row, idx) => (
+            <button key={row.id} type="button" onClick={() => setSubTab(row.id)}
+              className={`w-full py-3.5 ${idx === 0 ? 'pt-1' : ''} ${idx === menuRows.length - 1 ? 'pb-1' : ''} flex items-center justify-between gap-3 text-left hover:text-brand-blue transition`}>
+              <div className="min-w-0">
+                <div className="font-bold text-brand-blueDeep">{row.label}</div>
+                <div className="text-xs text-slate-500 truncate">{row.desc}</div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-bold">{row.badge}</span>
+                <span className="text-xs text-slate-400">›</span>
+              </div>
+            </button>
+          ))}
+        </div>
       </div>
+    );
+  }
 
-      <div className="flex flex-wrap gap-2">
-        {tabs.map((t) => (
-          <button key={t.id} type="button" onClick={() => setSubTab(t.id)}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition ${
-              subTab === t.id ? 'bg-brand-blue text-white shadow-sm' : 'bg-white text-slate-600 border border-blue-200 hover:text-brand-blue'
-            }`}>
-            {t.label}
-          </button>
-        ))}
+  const activeRow = menuRows.find((r) => r.id === subTab);
+
+  return (
+    <div className="space-y-5 max-w-3xl">
+      <div className="flex items-center gap-3">
+        <button type="button" onClick={() => setSubTab(null)}
+          className="w-9 h-9 rounded-xl bg-white hover:bg-blue-50 border border-blue-200 text-brand-blueDeep flex items-center justify-center shrink-0">
+          ←
+        </button>
+        <div>
+          <div className="text-[11px] font-bold uppercase tracking-wider text-brand-blue">Rules, Rates &amp; App Config</div>
+          <h1 className="text-2xl font-black text-brand-blueDeep">{activeRow?.label || 'Details'}</h1>
+        </div>
       </div>
 
       {subTab === 'booking' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <StringListEditor
-            title="Seat Booking Rules"
-            subtitle="Shown to passengers during seat booking confirmation."
-            items={config.booking_rules}
-            placeholder="e.g. Carry valid photo ID during boarding"
-            accentClass="text-brand-blue"
-            allowMandatory
-            onChange={(next, msg) => onSaveConfig({ booking_rules: next }, msg)}
-          />
-          <StringListEditor
-            title="Parcel Booking Rules"
-            subtitle="Shown before parcel booking confirmation."
-            items={config.parcel_rules}
-            placeholder="e.g. Sender phone must remain reachable"
-            accentClass="text-lime-900"
-            allowMandatory
-            onChange={(next, msg) => onSaveConfig({ parcel_rules: next }, msg)}
-          />
-        </div>
+        <StringListEditor
+          title="Seat Booking Rules"
+          subtitle="Shown to passengers during seat booking confirmation."
+          items={config.booking_rules}
+          placeholder="e.g. Carry valid photo ID during boarding"
+          accentClass="text-brand-blue"
+          allowMandatory
+          onChange={(next, msg) => onSaveConfig({ booking_rules: next }, msg)}
+        />
+      )}
+
+      {subTab === 'parcel' && (
+        <StringListEditor
+          title="Parcel Booking Rules"
+          subtitle="Shown before parcel booking confirmation."
+          items={config.parcel_rules}
+          placeholder="e.g. Sender phone must remain reachable"
+          accentClass="text-lime-900"
+          allowMandatory
+          onChange={(next, msg) => onSaveConfig({ parcel_rules: next }, msg)}
+        />
       )}
 
       {subTab === 'rejections' && (
