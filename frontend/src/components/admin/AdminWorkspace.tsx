@@ -246,11 +246,12 @@ export default function AdminWorkspace({ activeTab }: Props) {
       rejection_reasons: partial.rejection_reasons ?? config.rejection_reasons,
       route_points: partial.route_points ?? config.route_points,
     };
-    if (isSuperAdmin && (partial.latest_version_name !== undefined || partial.min_supported_version_name !== undefined || partial.update_policy !== undefined || partial.update_message !== undefined || partial.update_url !== undefined)) {
-      payload.latest_version_name = partial.latest_version_name;
-      payload.min_supported_version_name = partial.min_supported_version_name;
+    if (isSuperAdmin && (partial.version_code !== undefined || partial.update_policy !== undefined || partial.update_message !== undefined || partial.android_store_url !== undefined || partial.ios_store_url !== undefined || partial.update_url !== undefined)) {
+      payload.version_code = partial.version_code;
       payload.update_policy = partial.update_policy;
       payload.update_message = partial.update_message;
+      payload.android_store_url = partial.android_store_url;
+      payload.ios_store_url = partial.ios_store_url;
       payload.update_url = partial.update_url;
     }
     await api.updateRules(token, payload);

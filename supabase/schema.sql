@@ -131,21 +131,23 @@ CREATE TABLE IF NOT EXISTS public.backend_config (
   popular_cities JSONB NOT NULL DEFAULT '[]'::jsonb,
   route_points JSONB NOT NULL DEFAULT '{}'::jsonb,
   rejection_reasons JSONB NOT NULL DEFAULT '["Passenger Not Reachable","Duplicate Booking","Travel Plan Cancelled","Seats / Cab Unavailable","Pickup Point Out of Route","Other"]'::jsonb,
-  latest_version_name TEXT NOT NULL DEFAULT '2.0.0',
-  min_supported_version_name TEXT NOT NULL DEFAULT '2.0.0',
-  update_policy TEXT NOT NULL DEFAULT 'auto',
-  update_message TEXT NOT NULL DEFAULT 'A new version of DailyCab is available with faster booking and live updates.',
-  update_url TEXT NOT NULL DEFAULT 'https://dailycab.co.in/app.html',
+  version_code INTEGER NOT NULL DEFAULT 30,
+  update_policy TEXT NOT NULL DEFAULT 'none',
+  update_message TEXT NOT NULL DEFAULT 'You need to update the DailyCab application to the latest version.',
+  android_store_url TEXT NOT NULL DEFAULT 'https://play.google.com/store/apps/details?id=in.co.dailycab',
+  ios_store_url TEXT NOT NULL DEFAULT 'https://apps.apple.com/app/dailycab',
+  update_url TEXT NOT NULL DEFAULT 'https://play.google.com/store/apps/details?id=in.co.dailycab',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 ALTER TABLE public.backend_config
   ADD COLUMN IF NOT EXISTS rejection_reasons JSONB NOT NULL DEFAULT '["Passenger Not Reachable","Duplicate Booking","Travel Plan Cancelled","Seats / Cab Unavailable","Pickup Point Out of Route","Other"]'::jsonb,
-  ADD COLUMN IF NOT EXISTS latest_version_name TEXT NOT NULL DEFAULT '2.0.0',
-  ADD COLUMN IF NOT EXISTS min_supported_version_name TEXT NOT NULL DEFAULT '2.0.0',
-  ADD COLUMN IF NOT EXISTS update_policy TEXT NOT NULL DEFAULT 'auto',
-  ADD COLUMN IF NOT EXISTS update_message TEXT NOT NULL DEFAULT 'A new version of DailyCab is available with faster booking and live updates.',
-  ADD COLUMN IF NOT EXISTS update_url TEXT NOT NULL DEFAULT 'https://dailycab.co.in/app.html';
+  ADD COLUMN IF NOT EXISTS version_code INTEGER NOT NULL DEFAULT 30,
+  ADD COLUMN IF NOT EXISTS update_policy TEXT NOT NULL DEFAULT 'none',
+  ADD COLUMN IF NOT EXISTS update_message TEXT NOT NULL DEFAULT 'You need to update the DailyCab application to the latest version.',
+  ADD COLUMN IF NOT EXISTS android_store_url TEXT NOT NULL DEFAULT 'https://play.google.com/store/apps/details?id=in.co.dailycab',
+  ADD COLUMN IF NOT EXISTS ios_store_url TEXT NOT NULL DEFAULT 'https://apps.apple.com/app/dailycab',
+  ADD COLUMN IF NOT EXISTS update_url TEXT NOT NULL DEFAULT 'https://play.google.com/store/apps/details?id=in.co.dailycab';
 
 CREATE TABLE IF NOT EXISTS public.route_points (
   id TEXT PRIMARY KEY,
@@ -875,43 +877,11 @@ $$;
 REVOKE ALL ON FUNCTION public.dailycab_change_my_pin(TEXT, TEXT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.dailycab_change_my_pin(TEXT, TEXT, TEXT) TO anon, authenticated, service_role;
 
-CREATE OR REPLACE FUNCTION public._dc_compare_versions(p_v1 TEXT, p_v2 TEXT)
-RETURNS INTEGER
-LANGUAGE plpgsql
-IMMUTABLE
-AS $$
-DECLARE
-  v_parts1 TEXT[];
-  v_parts2 TEXT[];
-  v_len INTEGER;
-  i INTEGER;
-  n1 INTEGER;
-  n2 INTEGER;
-  c1 TEXT;
-  c2 TEXT;
-BEGIN
-  c1 := regexp_replace(COALESCE(TRIM(p_v1), '0'), '^v', '', 'i');
-  c2 := regexp_replace(COALESCE(TRIM(p_v2), '0'), '^v', '', 'i');
-  v_parts1 := string_to_array(c1, '.');
-  v_parts2 := string_to_array(c2, '.');
-  v_len := GREATEST(COALESCE(array_length(v_parts1, 1), 0), COALESCE(array_length(v_parts2, 1), 0), 3);
-
-  FOR i IN 1..v_len LOOP
-    n1 := COALESCE(NULLIF(regexp_replace(COALESCE(v_parts1[i], '0'), '[^0-9].*$', ''), ''), '0')::INTEGER;
-    n2 := COALESCE(NULLIF(regexp_replace(COALESCE(v_parts2[i], '0'), '[^0-9].*$', ''), ''), '0')::INTEGER;
-    IF n1 < n2 THEN
-      RETURN -1;
-    ELSIF n1 > n2 THEN
-      RETURN 1;
-    END IF;
-  END LOOP;
-  RETURN 0;
-END;
-$$;
+DROP FUNCTION IF EXISTS public.dailycab_get_app_config(TEXT, TEXT);
 
 CREATE OR REPLACE FUNCTION public.dailycab_get_app_config(
-  p_client_version TEXT DEFAULT NULL,
-  p_platform TEXT DEFAULT 'web'
+  p_client_version_code INTEGER DEFAULT NULL,
+  p_platform TEXT DEFAULT 'android'
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -920,42 +890,42 @@ SET search_path = public
 AS $$
 DECLARE
   v_cfg public.backend_config%ROWTYPE;
-  v_client TEXT := NULLIF(TRIM(COALESCE(p_client_version, '')), '');
-  v_latest TEXT;
-  v_min TEXT;
+  v_target_code INTEGER;
   v_policy TEXT;
+  v_plat TEXT := LOWER(COALESCE(NULLIF(TRIM(p_platform), ''), 'android'));
   v_update_type TEXT := 'none';
+  v_android_url TEXT;
+  v_ios_url TEXT;
+  v_store_url TEXT;
 BEGIN
   SELECT * INTO v_cfg FROM public.backend_config WHERE id = 1 LIMIT 1;
 
-  v_latest := COALESCE(NULLIF(TRIM(v_cfg.latest_version_name), ''), '2.0.0');
-  v_min := COALESCE(NULLIF(TRIM(v_cfg.min_supported_version_name), ''), v_latest);
-  v_policy := COALESCE(NULLIF(TRIM(v_cfg.update_policy), ''), 'auto');
+  v_target_code := COALESCE(v_cfg.version_code, 30);
+  v_policy := LOWER(COALESCE(NULLIF(TRIM(v_cfg.update_policy), ''), 'none'));
+  v_android_url := COALESCE(NULLIF(TRIM(v_cfg.android_store_url), ''), NULLIF(TRIM(v_cfg.update_url), ''), 'https://play.google.com/store/apps/details?id=in.co.dailycab');
+  v_ios_url := COALESCE(NULLIF(TRIM(v_cfg.ios_store_url), ''), NULLIF(TRIM(v_cfg.update_url), ''), 'https://apps.apple.com/app/dailycab');
+  v_store_url := CASE WHEN v_plat = 'ios' THEN v_ios_url ELSE v_android_url END;
 
-  IF v_client IS NOT NULL AND v_policy <> 'none' THEN
-    IF public._dc_compare_versions(v_client, v_min) < 0 THEN
-      v_update_type := 'force';
-    ELSIF public._dc_compare_versions(v_client, v_latest) < 0 THEN
-      IF v_policy = 'force' THEN
-        v_update_type := 'force';
-      ELSE
-        v_update_type := 'soft';
-      END IF;
+  IF p_client_version_code IS NOT NULL AND v_policy IN ('soft', 'force') THEN
+    IF p_client_version_code <= v_target_code THEN
+      v_update_type := v_policy;
     END IF;
   END IF;
 
   RETURN jsonb_build_object(
     'ok', true,
-    'client_version_name', v_client,
-    'platform', COALESCE(NULLIF(TRIM(p_platform), ''), 'web'),
-    'latest_version_name', v_latest,
-    'min_supported_version_name', v_min,
+    'client_version_code', p_client_version_code,
+    'version_code', v_target_code,
+    'platform', v_plat,
     'update_policy', v_policy,
     'update_type', v_update_type,
     'soft_update', (v_update_type = 'soft'),
     'force_update', (v_update_type = 'force'),
-    'update_message', COALESCE(NULLIF(TRIM(v_cfg.update_message), ''), 'A new version of DailyCab is available.'),
-    'update_url', COALESCE(NULLIF(TRIM(v_cfg.update_url), ''), 'https://dailycab.co.in/app.html'),
+    'update_message', COALESCE(NULLIF(TRIM(v_cfg.update_message), ''), 'You need to update the DailyCab application to the latest version.'),
+    'android_store_url', v_android_url,
+    'ios_store_url', v_ios_url,
+    'store_url', v_store_url,
+    'update_url', v_store_url,
     'booking_rules', COALESCE(v_cfg.booking_rules, '[]'::jsonb),
     'parcel_rules', COALESCE(v_cfg.parcel_rules, '[]'::jsonb),
     'parcel_weights', COALESCE(v_cfg.parcel_weights, '[]'::jsonb),
@@ -968,8 +938,8 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.dailycab_get_app_config(TEXT, TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.dailycab_get_app_config(TEXT, TEXT) TO anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.dailycab_get_app_config(INTEGER, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.dailycab_get_app_config(INTEGER, TEXT) TO anon, authenticated, service_role;
 
 -- Enable Realtime publication for live UI updates across devices
 DO $$

@@ -3194,28 +3194,25 @@
       showToast('Only Super Admin can change app version policy.', 'error');
       return;
     }
-    const latestInput = (document.getElementById('cfg-latest-version')?.value || '').trim();
-    const minInput = (document.getElementById('cfg-min-version')?.value || '').trim();
-    const policyInput = (document.getElementById('cfg-update-policy')?.value || 'auto').trim();
+    const rawCode = (document.getElementById('cfg-version-code')?.value || '').trim();
+    const versionCode = parseInt(rawCode, 10);
+    const policyInput = (document.getElementById('cfg-update-policy')?.value || 'none').trim().toLowerCase();
     const msgInput = (document.getElementById('cfg-update-message')?.value || '').trim();
-    const urlInput = (document.getElementById('cfg-update-url')?.value || '').trim();
+    const androidUrlInput = (document.getElementById('cfg-android-store-url')?.value || '').trim();
+    const iosUrlInput = (document.getElementById('cfg-ios-store-url')?.value || '').trim();
 
-    const versionRe = /^\d+(?:\.\d+){1,2}$/;
-    if (!latestInput || !versionRe.test(latestInput)) {
-      showToast('Latest Version Name is required (e.g. 2.0.0).', 'error');
+    if (!/^\d+$/.test(rawCode) || !Number.isFinite(versionCode) || versionCode < 1) {
+      showToast('Version Code must be a positive integer (e.g. 30).', 'error');
       return;
     }
-    if (!minInput || !versionRe.test(minInput)) {
-      showToast('Min Supported Version Name is required (e.g. 2.0.0).', 'error');
-      return;
-    }
-    state.backendConfig.latestVersionName = latestInput;
-    state.backendConfig.minSupportedVersionName = minInput;
-    state.backendConfig.updatePolicy = ['auto', 'soft', 'force', 'none'].includes(policyInput) ? policyInput : 'auto';
+    state.backendConfig.versionCode = versionCode;
+    state.backendConfig.updatePolicy = ['none', 'soft', 'force'].includes(policyInput) ? policyInput : 'none';
     if (msgInput) state.backendConfig.updateMessage = msgInput;
-    if (urlInput) state.backendConfig.updateUrl = urlInput;
+    if (androidUrlInput) state.backendConfig.androidStoreUrl = androidUrlInput;
+    if (iosUrlInput) state.backendConfig.iosStoreUrl = iosUrlInput;
+    state.backendConfig.updateUrl = state.backendConfig.androidStoreUrl || state.backendConfig.iosStoreUrl;
 
-    showToast('App version & update policy saved!', 'success');
+    showToast(`Version Code ${versionCode} (${state.backendConfig.updatePolicy.toUpperCase()}) saved!`, 'success');
     saveAndRender();
   };
 
@@ -3230,11 +3227,13 @@
       : (Store.REJECTION_REASONS || [])).length;
     const rateCount = (state.backendConfig.parcelWeights || []).length;
     const cityCount = Object.keys(state.backendConfig.routePoints || {}).length;
-    const latestVer = state.backendConfig.latestVersionName || Store.APP_META.version;
-    const minVer = state.backendConfig.minSupportedVersionName || latestVer;
-    const updatePolicy = state.backendConfig.updatePolicy || 'auto';
-    const updateMsg = state.backendConfig.updateMessage || 'A new version of DailyCab is available with faster booking and live updates.';
-    const updateUrl = state.backendConfig.updateUrl || 'https://dailycab.co.in/app.html';
+    const versionCode = Number(state.backendConfig.versionCode || Store.APP_META.versionCode || 30);
+    const updatePolicy = ['none', 'soft', 'force'].includes(String(state.backendConfig.updatePolicy || '').toLowerCase())
+      ? String(state.backendConfig.updatePolicy).toLowerCase()
+      : 'none';
+    const updateMsg = state.backendConfig.updateMessage || 'You need to update the DailyCab application to the latest version.';
+    const androidStoreUrl = state.backendConfig.androidStoreUrl || state.backendConfig.updateUrl || 'https://play.google.com/store/apps/details?id=in.co.dailycab';
+    const iosStoreUrl = state.backendConfig.iosStoreUrl || 'https://apps.apple.com/app/dailycab';
 
     const menuRows = [
       {
@@ -3282,8 +3281,8 @@
       menuRows.push({
         id: 'version',
         label: 'App Version',
-        desc: 'Soft update & force update version control',
-        badge: `v${latestVer}`,
+        desc: 'Soft update & force update version code control',
+        badge: `Code ${versionCode}`,
         icon: 'fa-code-branch',
         iconBox: 'bg-indigo-50 text-indigo-700'
       });
@@ -3537,50 +3536,51 @@
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h2 class="font-display font-bold text-base text-brand-blueDeep">
-                <i class="fa-solid fa-code-branch mr-1.5 text-brand-blue"></i>App Version &amp; Update Policy (Super Admin Only)
+                <i class="fa-solid fa-code-branch mr-1.5 text-brand-blue"></i>App Version Code &amp; Update Policy (Super Admin Only)
               </h2>
               <p class="text-[11px] text-slate-600">
-                Controls Soft Update / Force Update responses returned by the Splash Config API (<code>dailycab_get_app_config</code> / <code>/config/app-config</code>).
+                Called on splash screen via <code>dailycab_get_app_config</code> / <code>/config/app-config</code>. Triggers when user build has <code>version_code &le;</code> configured code.
               </p>
             </div>
             <span class="self-start sm:self-auto px-2.5 py-1 rounded-full bg-blue-50 border border-blue-200 text-[11px] font-bold text-brand-blue">
-              Web Client v${escapeHtml(Store.APP_META.version)}
+              Client Code ${Number(Store.APP_META.versionCode || 30)}
             </span>
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Latest Version Name <span class="text-rose-600">*</span></label>
-              <input id="cfg-latest-version" type="text" required value="${escapeHtml(latestVer)}" placeholder="e.g. 2.1.0"
-                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm font-mono text-slate-900">
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Min Supported Version Name <span class="text-rose-600">*</span></label>
-              <input id="cfg-min-version" type="text" required value="${escapeHtml(minVer)}" placeholder="e.g. 2.0.0"
-                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm font-mono text-slate-900">
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Update Enforcement</label>
-              <select id="cfg-update-policy"
-                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
-                <option value="auto" ${updatePolicy === 'auto' ? 'selected' : ''}>Auto (Below Min = Force, Below Latest = Soft)</option>
-                <option value="soft" ${updatePolicy === 'soft' ? 'selected' : ''}>Soft Update (Below Latest = Dismissible)</option>
-                <option value="force" ${updatePolicy === 'force' ? 'selected' : ''}>Force Update (Below Latest = Blocking)</option>
-                <option value="none" ${updatePolicy === 'none' ? 'selected' : ''}>Disabled (No Update Prompts)</option>
-              </select>
-            </div>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Update Prompt Message</label>
-              <input id="cfg-update-message" type="text" value="${escapeHtml(updateMsg)}"
-                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Version Code (Integer) <span class="text-rose-600">*</span></label>
+              <input id="cfg-version-code" type="number" min="1" step="1" required value="${versionCode}" placeholder="e.g. 30"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm font-mono text-slate-900">
+              <p class="text-[11px] text-slate-500 mt-1">Applies to builds with version code &le; this integer (e.g. 30).</p>
             </div>
             <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Store / Update URL</label>
-              <input id="cfg-update-url" type="url" value="${escapeHtml(updateUrl)}" placeholder="https://dailycab.co.in/app.html"
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Update Enforcement <span class="text-rose-600">*</span></label>
+              <select id="cfg-update-policy"
                 class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+                <option value="none" ${updatePolicy === 'none' ? 'selected' : ''}>Disabled (No Update Dialog)</option>
+                <option value="soft" ${updatePolicy === 'soft' ? 'selected' : ''}>Soft Update (Dialog with OK button)</option>
+                <option value="force" ${updatePolicy === 'force' ? 'selected' : ''}>Force Update (Dialog with Update &rarr; Store URL)</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Update Dialog Message</label>
+            <input id="cfg-update-message" type="text" required value="${escapeHtml(updateMsg)}"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Google Play Store URL (Android)</label>
+              <input id="cfg-android-store-url" type="url" required value="${escapeHtml(androidStoreUrl)}" placeholder="https://play.google.com/store/apps/details?id=..."
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-xs font-mono text-slate-900">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Apple App Store URL (iOS)</label>
+              <input id="cfg-ios-store-url" type="url" required value="${escapeHtml(iosStoreUrl)}" placeholder="https://apps.apple.com/app/..."
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-xs font-mono text-slate-900">
             </div>
           </div>
 
@@ -4677,66 +4677,55 @@
     modalRoot.classList.remove('hidden');
     modalRoot.classList.add('flex');
 
-    const safeUrl = escapeHtml(appCfg.updateUrl || 'https://dailycab.co.in/app.html');
-    const reloadUrl = `${window.location.pathname}?v=${encodeURIComponent(appCfg.latestVersionName || Date.now())}`;
+    const isIosDevice = /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+    const storeUrl = escapeHtml(
+      isIosDevice
+        ? (appCfg.iosStoreUrl || appCfg.storeUrl || appCfg.updateUrl || 'https://apps.apple.com/app/dailycab')
+        : (appCfg.androidStoreUrl || appCfg.storeUrl || appCfg.updateUrl || 'https://play.google.com/store/apps/details?id=in.co.dailycab')
+    );
 
     modalCard.innerHTML = `
       <div class="space-y-4">
-        <div class="flex items-start justify-between gap-2">
-          <div class="flex items-center gap-3">
-            <div class="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${isForce ? 'bg-rose-100 text-rose-700' : 'bg-blue-100 text-brand-blue'}">
-              <i class="fa-solid ${isForce ? 'fa-triangle-exclamation' : 'fa-arrow-up-from-bracket'} text-lg"></i>
-            </div>
-            <div>
-              <span class="text-[11px] font-bold uppercase tracking-wider ${isForce ? 'text-rose-700' : 'text-brand-blue'}">
-                ${isForce ? 'Mandatory Update Required' : 'App Update Available'}
-              </span>
-              <h3 class="font-display font-bold text-xl text-brand-blueDeep">
-                DailyCab v${escapeHtml(appCfg.latestVersionName || '')}
-              </h3>
-            </div>
+        <div class="flex items-start gap-3">
+          <div class="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${isForce ? 'bg-rose-100 text-rose-700' : 'bg-blue-100 text-brand-blue'}">
+            <i class="fa-solid ${isForce ? 'fa-triangle-exclamation' : 'fa-arrow-up-from-bracket'} text-lg"></i>
           </div>
-          ${!isForce ? `
-            <button type="button" onclick="dismissSoftUpdateModal()" class="w-8 h-8 rounded-full bg-blue-50 text-brand-blueDeep flex items-center justify-center">
-              <i class="fa-solid fa-xmark"></i>
-            </button>
-          ` : ''}
+          <div>
+            <span class="text-[11px] font-bold uppercase tracking-wider ${isForce ? 'text-rose-700' : 'text-brand-blue'}">
+              ${isForce ? 'Update Required' : 'App Update Notice'}
+            </span>
+            <h3 class="font-display font-bold text-xl text-brand-blueDeep">
+              ${isForce ? 'Please Update DailyCab' : 'New App Update Available'}
+            </h3>
+          </div>
         </div>
 
         <p class="text-sm text-slate-700 leading-relaxed">
-          ${escapeHtml(appCfg.updateMessage || 'A new version of DailyCab is available.')}
+          ${escapeHtml(appCfg.updateMessage || 'You need to update the DailyCab application to the latest version.')}
         </p>
 
-        <div class="p-3.5 rounded-2xl bg-slate-50 border border-blue-200 grid grid-cols-2 gap-3 text-xs">
-          <div>
-            <div class="text-slate-500">Installed Version</div>
-            <div class="font-mono font-bold text-slate-900">v${escapeHtml(appCfg.clientVersionName || Store.APP_META.version)}</div>
-          </div>
-          <div>
-            <div class="text-slate-500">${isForce ? 'Required Minimum' : 'Latest Version'}</div>
-            <div class="font-mono font-bold ${isForce ? 'text-rose-700' : 'text-brand-blue'}">v${escapeHtml(isForce ? (appCfg.minSupportedVersionName || appCfg.latestVersionName) : appCfg.latestVersionName)}</div>
-          </div>
+        <div class="p-3.5 rounded-2xl bg-slate-50 border border-blue-200 flex items-center justify-between text-xs">
+          <span class="text-slate-600">Current Version Code</span>
+          <span class="font-mono font-bold text-brand-blueDeep">Code ${Number(appCfg.clientVersionCode ?? Store.APP_META.versionCode ?? 30)}</span>
         </div>
 
-        <div class="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 pt-1">
-          ${!isForce ? `
-            <button type="button" onclick="dismissSoftUpdateModal()"
-              class="w-full sm:w-auto px-5 py-3 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-xs font-bold text-brand-blue text-center">
-              Later
-            </button>
-          ` : ''}
-          <a href="${safeUrl}" target="_blank" rel="noopener"
-            onclick="if (window.location.protocol !== 'file:') { setTimeout(() => window.location.replace('${escapeHtml(reloadUrl)}'), 150); }"
-            class="w-full sm:flex-1 px-4 py-3 rounded-xl ${isForce ? 'bg-red-600 hover:bg-red-700 text-white' : 'btn-bio-electric'} font-bold text-xs uppercase tracking-wider text-center inline-flex items-center justify-center gap-2">
+        ${isForce ? `
+          <a href="${storeUrl}" target="_blank" rel="noopener noreferrer"
+            class="w-full py-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs uppercase tracking-wider text-center inline-flex items-center justify-center gap-2">
             <i class="fa-solid fa-download"></i>
-            <span>Update Now</span>
+            <span>Update</span>
           </a>
-        </div>
+        ` : `
+          <button type="button" onclick="dismissSoftUpdateModal()"
+            class="w-full py-3 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider text-center">
+            OK
+          </button>
+        `}
 
         ${isForce && isSuperAdmin ? `
           <div class="pt-2 border-t border-blue-100 text-center">
             <button type="button" onclick="bypassForceUpdateForSuperAdmin()" class="text-[11px] font-semibold text-brand-blue hover:underline">
-              Super Admin: Open Rules &amp; Rates to adjust version policy
+              Super Admin: Open Rules &amp; Rates to adjust version code
             </button>
           </div>
         ` : ''}
@@ -5563,7 +5552,9 @@
     const splashEl = document.getElementById('app-splash');
     const splashVid = document.getElementById('splash-video');
     const urlParams = new URLSearchParams(window.location.search || '');
-    const effectiveClientVersion = (urlParams.get('app_version') || Store.APP_META.version || '2.0.0').trim();
+    const rawParamCode = parseInt(urlParams.get('version_code') || '', 10);
+    const effectiveClientVersionCode = Number.isFinite(rawParamCode) && rawParamCode > 0 ? rawParamCode : (Store.APP_META.versionCode || 30);
+    const detectedPlatform = /iPhone|iPad|iPod/i.test(navigator.userAgent || '') ? 'ios' : 'android';
     let pendingAppConfig = null;
     let splashFinished = !splashEl;
 
@@ -5575,7 +5566,7 @@
     };
 
     if (Store.fetchAppConfig) {
-      Store.fetchAppConfig(effectiveClientVersion, 'web')
+      Store.fetchAppConfig(effectiveClientVersionCode, detectedPlatform)
         .then((cfg) => {
           pendingAppConfig = cfg;
           applySplashAppConfig();

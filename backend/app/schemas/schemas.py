@@ -257,11 +257,12 @@ class BackendConfigOut(BaseModel):
     alternative_travel_baseline_per_trip: int
     route_points: Dict[str, List[str]] = Field(default_factory=dict)
     rejection_reasons: List[str] = Field(default_factory=list)
-    latest_version_name: str = "2.0.0"
-    min_supported_version_name: str = "2.0.0"
-    update_policy: str = "auto"
-    update_message: str = "A new version of DailyCab is available with faster booking and live updates."
-    update_url: str = "https://dailycab.co.in/app.html"
+    version_code: int = 30
+    update_policy: str = "none"
+    update_message: str = "You need to update the DailyCab application to the latest version."
+    android_store_url: str = "https://play.google.com/store/apps/details?id=in.co.dailycab"
+    ios_store_url: str = "https://apps.apple.com/app/dailycab"
+    update_url: str = "https://play.google.com/store/apps/details?id=in.co.dailycab"
     app_version: str
 
 
@@ -272,24 +273,27 @@ class BackendConfigUpdateRequest(BaseModel):
     alternative_travel_baseline_per_trip: Optional[int] = None
     route_points: Optional[Dict[str, List[str]]] = None
     rejection_reasons: Optional[List[str]] = None
-    latest_version_name: Optional[str] = Field(default=None, pattern=r"^\d+(?:\.\d+){1,2}$")
-    min_supported_version_name: Optional[str] = Field(default=None, pattern=r"^\d+(?:\.\d+){1,2}$")
-    update_policy: Optional[str] = Field(default=None, pattern="^(auto|soft|force|none)$")
+    version_code: Optional[int] = Field(default=None, ge=1)
+    update_policy: Optional[str] = Field(default=None, pattern="^(none|soft|force)$")
     update_message: Optional[str] = None
+    android_store_url: Optional[str] = None
+    ios_store_url: Optional[str] = None
     update_url: Optional[str] = None
 
 
 class AppSplashConfigOut(BaseModel):
     ok: bool = True
-    client_version_name: Optional[str] = None
-    platform: str = "web"
-    latest_version_name: str
-    min_supported_version_name: str
+    client_version_code: Optional[int] = None
+    version_code: int
+    platform: str = "android"
     update_policy: str
     update_type: str  # none | soft | force
     soft_update: bool
     force_update: bool
     update_message: str
+    android_store_url: str
+    ios_store_url: str
+    store_url: str
     update_url: str
     rejection_reasons: List[str] = Field(default_factory=list)
     booking_rules: List[str] = Field(default_factory=list)

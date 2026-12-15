@@ -65,11 +65,12 @@ def seed_database(db: Session) -> None:
                     "Pickup Point Out of Route",
                     "Other",
                 ],
-                latest_version_name=settings.APP_VERSION,
-                min_supported_version_name=settings.APP_VERSION,
-                update_policy="auto",
-                update_message="A new version of DailyCab is available with faster booking and live updates.",
-                update_url="https://dailycab.co.in/app.html",
+                version_code=30,
+                update_policy="none",
+                update_message="You need to update the DailyCab application to the latest version.",
+                android_store_url="https://play.google.com/store/apps/details?id=in.co.dailycab",
+                ios_store_url="https://apps.apple.com/app/dailycab",
+                update_url="https://play.google.com/store/apps/details?id=in.co.dailycab",
                 app_version=settings.APP_VERSION,
             )
         )

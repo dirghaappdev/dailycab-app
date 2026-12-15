@@ -155,15 +155,28 @@ class BackendConfig(Base):
             "Other",
         ],
     )
-    latest_version_name = Column(String(32), nullable=False, default="2.0.0")
-    min_supported_version_name = Column(String(32), nullable=False, default="2.0.0")
-    update_policy = Column(String(16), nullable=False, default="auto")
+    version_code = Column(Integer, nullable=False, default=30)
+    update_policy = Column(String(16), nullable=False, default="none")
     update_message = Column(
         Text,
         nullable=False,
-        default="A new version of DailyCab is available with faster booking and live updates.",
+        default="You need to update the DailyCab application to the latest version.",
     )
-    update_url = Column(String(255), nullable=False, default="https://dailycab.co.in/app.html")
+    android_store_url = Column(
+        String(255),
+        nullable=False,
+        default="https://play.google.com/store/apps/details?id=in.co.dailycab",
+    )
+    ios_store_url = Column(
+        String(255),
+        nullable=False,
+        default="https://apps.apple.com/app/dailycab",
+    )
+    update_url = Column(
+        String(255),
+        nullable=False,
+        default="https://play.google.com/store/apps/details?id=in.co.dailycab",
+    )
     app_version = Column(String(32), nullable=False, default="2.0.0")
     updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
 

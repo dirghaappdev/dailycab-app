@@ -111,25 +111,28 @@ export interface BackendConfig {
   alternative_travel_baseline_per_trip: number;
   route_points?: Record<string, string[]>;
   rejection_reasons?: string[];
-  latest_version_name?: string;
-  min_supported_version_name?: string;
-  update_policy?: 'auto' | 'soft' | 'force' | 'none';
+  version_code?: number;
+  update_policy?: 'none' | 'soft' | 'force';
   update_message?: string;
+  android_store_url?: string;
+  ios_store_url?: string;
   update_url?: string;
   app_version: string;
 }
 
 export interface AppSplashConfig {
   ok: boolean;
-  client_version_name?: string | null;
+  client_version_code?: number | null;
+  version_code: number;
   platform: string;
-  latest_version_name: string;
-  min_supported_version_name: string;
   update_policy: string;
   update_type: 'none' | 'soft' | 'force';
   soft_update: boolean;
   force_update: boolean;
   update_message: string;
+  android_store_url: string;
+  ios_store_url: string;
+  store_url: string;
   update_url: string;
   rejection_reasons: string[];
   booking_rules: string[];

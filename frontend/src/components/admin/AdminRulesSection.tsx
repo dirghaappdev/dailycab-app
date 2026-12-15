@@ -232,15 +232,23 @@ export default function AdminRulesSection({ config, isSuperAdmin, onSaveConfig }
   const [editingSpot, setEditingSpot] = useState<{ city: string; idx: number; value: string } | null>(null);
 
   // App Version state
-  const [latestVer, setLatestVer] = useState(config.latest_version_name || config.app_version || '2.0.0');
-  const [minVer, setMinVer] = useState(config.min_supported_version_name || config.app_version || '2.0.0');
-  const [updatePolicy, setUpdatePolicy] = useState<'auto' | 'soft' | 'force' | 'none'>(config.update_policy || 'auto');
-  const [updateMsg, setUpdateMsg] = useState(config.update_message || 'A new version of DailyCab is available.');
-  const [updateUrl, setUpdateUrl] = useState(config.update_url || 'https://dailycab.co.in/app.html');
+  const [versionCode, setVersionCode] = useState(Number(config.version_code || 30));
+  const [updatePolicy, setUpdatePolicy] = useState<'none' | 'soft' | 'force'>(
+    config.update_policy === 'soft' || config.update_policy === 'force' ? config.update_policy : 'none'
+  );
+  const [updateMsg, setUpdateMsg] = useState(
+    config.update_message || 'You need to update the DailyCab application to the latest version.'
+  );
+  const [androidStoreUrl, setAndroidStoreUrl] = useState(
+    config.android_store_url || config.update_url || 'https://play.google.com/store/apps/details?id=in.co.dailycab'
+  );
+  const [iosStoreUrl, setIosStoreUrl] = useState(
+    config.ios_store_url || 'https://apps.apple.com/app/dailycab'
+  );
 
   const reasons = config.rejection_reasons && config.rejection_reasons.length > 0 ? config.rejection_reasons : [...REJECTION_REASONS];
   const routePoints = config.route_points || {};
-  const latestVersionDisplay = config.latest_version_name || config.app_version || '2.0.0';
+  const configuredVersionCode = Number(config.version_code || 30);
 
   const menuRows: Array<{ id: RulesSubTab; label: string; desc: string; badge: string }> = [
     { id: 'booking', label: 'Booking Rules', desc: 'Passenger seat booking rules & mandatory checks', badge: `${config.booking_rules.length} rules` },
@@ -253,8 +261,8 @@ export default function AdminRulesSection({ config, isSuperAdmin, onSaveConfig }
     menuRows.push({
       id: 'version',
       label: 'App Version',
-      desc: 'Soft update & force update version control',
-      badge: `v${latestVersionDisplay}`,
+      desc: 'Soft update & force update version code control',
+      badge: `Code ${configuredVersionCode}`,
     });
   }
 
@@ -515,44 +523,50 @@ export default function AdminRulesSection({ config, isSuperAdmin, onSaveConfig }
         <form onSubmit={(e) => {
           e.preventDefault();
           onSaveConfig({
-            latest_version_name: latestVer.trim(),
-            min_supported_version_name: minVer.trim(),
+            version_code: Math.max(1, Math.floor(Number(versionCode) || 30)),
             update_policy: updatePolicy,
             update_message: updateMsg.trim(),
-            update_url: updateUrl.trim(),
-          }, 'App version policy saved!');
+            android_store_url: androidStoreUrl.trim(),
+            ios_store_url: iosStoreUrl.trim(),
+            update_url: androidStoreUrl.trim(),
+          }, `Version Code ${versionCode} (${updatePolicy.toUpperCase()}) saved!`);
         }} className="futuristic-card rounded-3xl p-5 space-y-4 max-w-3xl">
           <div className="flex justify-between items-center">
-            <div className="text-sm font-bold text-brand-blueDeep">App Version &amp; Update Policy (Super Admin Only)</div>
+            <div className="text-sm font-bold text-brand-blueDeep">App Version Code &amp; Update Policy (Super Admin Only)</div>
             <span className="text-[11px] font-mono text-brand-blue">/api/v1/config/app-config</span>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] font-semibold text-slate-700 mb-1">Latest Version Name *</label>
-              <input type="text" required value={latestVer} onChange={(e) => setLatestVer(e.target.value)}
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">Version Code (Integer) *</label>
+              <input type="number" min={1} step={1} required value={versionCode} onChange={(e) => setVersionCode(Number(e.target.value))}
                 className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-blue-200 text-xs font-mono text-slate-900" />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-slate-700 mb-1">Min Supported Version Name *</label>
-              <input type="text" required value={minVer} onChange={(e) => setMinVer(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-blue-200 text-xs font-mono text-slate-900" />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-700 mb-1">Update Enforcement</label>
-              <select value={updatePolicy} onChange={(e) => setUpdatePolicy(e.target.value as 'auto' | 'soft' | 'force' | 'none')}
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">Update Enforcement *</label>
+              <select value={updatePolicy} onChange={(e) => setUpdatePolicy(e.target.value as 'none' | 'soft' | 'force')}
                 className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-blue-200 text-xs text-slate-900">
-                <option value="auto">Auto (Min = Force, Latest = Soft)</option>
-                <option value="soft">Soft Update (&lt; Latest)</option>
-                <option value="force">Force Update (&lt; Latest)</option>
-                <option value="none">Disabled</option>
+                <option value="none">Disabled (No Update Dialog)</option>
+                <option value="soft">Soft Update (Dialog with OK button)</option>
+                <option value="force">Force Update (Dialog with Update &rarr; Store URL)</option>
               </select>
             </div>
           </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-700 mb-1">Update Dialog Message</label>
+            <input type="text" required value={updateMsg} onChange={(e) => setUpdateMsg(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-blue-200 text-xs text-slate-900" />
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <input type="text" value={updateMsg} onChange={(e) => setUpdateMsg(e.target.value)} placeholder="Update Message"
-              className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-blue-200 text-xs text-slate-900" />
-            <input type="url" value={updateUrl} onChange={(e) => setUpdateUrl(e.target.value)} placeholder="Store / Update URL"
-              className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-blue-200 text-xs text-slate-900" />
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">Google Play Store URL (Android)</label>
+              <input type="url" required value={androidStoreUrl} onChange={(e) => setAndroidStoreUrl(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-blue-200 text-xs font-mono text-slate-900" />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">Apple App Store URL (iOS)</label>
+              <input type="url" required value={iosStoreUrl} onChange={(e) => setIosStoreUrl(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-blue-200 text-xs font-mono text-slate-900" />
+            </div>
           </div>
           <button type="submit" className="px-6 py-3 rounded-xl btn-bio-electric text-xs font-bold uppercase">
             Save Version Policy

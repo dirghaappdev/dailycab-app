@@ -39,8 +39,10 @@ export default function AuthPage() {
 
   useEffect(() => {
     const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-    const versionName = (params?.get('app_version') || process.env.NEXT_PUBLIC_APP_VERSION || '2.0.0').trim();
-    api.getAppConfig(versionName, 'web').then(setAppConfig).catch(() => {});
+    const rawCode = parseInt(params?.get('version_code') || process.env.NEXT_PUBLIC_APP_VERSION_CODE || '30', 10);
+    const versionCode = Number.isFinite(rawCode) && rawCode > 0 ? rawCode : 30;
+    const platform = typeof navigator !== 'undefined' && /iPhone|iPad|iPod/i.test(navigator.userAgent || '') ? 'ios' : 'android';
+    api.getAppConfig(versionCode, platform).then(setAppConfig).catch(() => {});
     const t = setTimeout(() => setShowSplash(false), 2800);
     return () => clearTimeout(t);
   }, []);
@@ -488,25 +490,35 @@ export default function AuthPage() {
           <div className="futuristic-card rounded-3xl p-6 max-w-md w-full space-y-4">
             <div>
               <span className={`text-[11px] font-bold uppercase tracking-wider ${appConfig.force_update ? 'text-rose-700' : 'text-brand-blue'}`}>
-                {appConfig.force_update ? 'Mandatory Update Required' : 'App Update Available'}
+                {appConfig.force_update ? 'Update Required' : 'App Update Notice'}
               </span>
-              <h3 className="text-xl font-bold text-brand-blueDeep">DailyCab v{appConfig.latest_version_name}</h3>
+              <h3 className="text-xl font-bold text-brand-blueDeep">
+                {appConfig.force_update ? 'Please Update DailyCab' : 'New App Update Available'}
+              </h3>
             </div>
             <p className="text-sm text-slate-700">{appConfig.update_message}</p>
-            <div className="flex flex-col-reverse sm:flex-row gap-2">
-              {!appConfig.force_update && (
-                <button type="button" onClick={() => setSoftDismissed(true)}
-                  className="w-full sm:w-auto px-4 py-3 rounded-xl bg-blue-50 text-brand-blue text-xs font-bold">
-                  Later
-                </button>
-              )}
-              <a href={appConfig.update_url || 'https://dailycab.co.in/app.html'} target="_blank" rel="noopener noreferrer"
-                className={`w-full sm:flex-1 py-3 rounded-xl text-center text-xs font-bold uppercase ${
-                  appConfig.force_update ? 'bg-red-600 hover:bg-red-700 text-white' : 'btn-bio-electric'
-                }`}>
-                Update Now
-              </a>
+            <div className="p-3 rounded-2xl bg-slate-50 border border-blue-200 flex items-center justify-between text-xs">
+              <span className="text-slate-600">Current Version Code</span>
+              <span className="font-mono font-bold text-brand-blueDeep">Code {appConfig.client_version_code ?? appConfig.version_code}</span>
             </div>
+            {appConfig.force_update ? (
+              <a
+                href={appConfig.store_url || appConfig.update_url || 'https://play.google.com/store/apps/details?id=in.co.dailycab'}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block w-full py-3 rounded-xl bg-red-600 hover:bg-red-700 text-white text-center text-xs font-bold uppercase"
+              >
+                Update
+              </a>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setSoftDismissed(true)}
+                className="w-full py-3 rounded-xl btn-bio-electric text-xs font-bold uppercase"
+              >
+                OK
+              </button>
+            )}
           </div>
         </div>
       )}
