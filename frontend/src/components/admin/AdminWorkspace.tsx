@@ -5,6 +5,7 @@ import { api, formatCurrency } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import PinOtpInput from '@/components/PinOtpInput';
 import CitySelect from '@/components/CitySelect';
+import AdminRulesSection from '@/components/admin/AdminRulesSection';
 import { REJECTION_REASONS, formatRejectionNote } from '@/lib/rejectionReasons';
 import type { AdminAnalytics, BackendConfig, ParcelBooking, Ride, SeatBooking, User } from '@/types';
 
@@ -83,16 +84,6 @@ export default function AdminWorkspace({ activeTab }: Props) {
   const [rejectNote, setRejectNote] = useState('');
   const [rejectError, setRejectError] = useState('');
 
-  // Rules & App Version Config editor
-  const [bookingRulesText, setBookingRulesText] = useState('');
-  const [parcelRulesText, setParcelRulesText] = useState('');
-  const [rejectionReasonsText, setRejectionReasonsText] = useState('');
-  const [latestVersionName, setLatestVersionName] = useState('2.0.0');
-  const [minSupportedVersionName, setMinSupportedVersionName] = useState('2.0.0');
-  const [updatePolicy, setUpdatePolicy] = useState<'auto' | 'soft' | 'force' | 'none'>('auto');
-  const [updateMessage, setUpdateMessage] = useState('A new version of DailyCab is available with faster booking and live updates.');
-  const [updateUrl, setUpdateUrl] = useState('https://dailycab.co.in/app.html');
-
   const loadAll = useCallback(async () => {
     if (!token) return;
     const [ana, rds, bks, pcls, vends, usrs, cfg] = await Promise.all([
@@ -111,14 +102,6 @@ export default function AdminWorkspace({ activeTab }: Props) {
     setVendors(vends);
     setAllUsers(usrs);
     setConfig(cfg);
-    setBookingRulesText(cfg.booking_rules.join('\n'));
-    setParcelRulesText(cfg.parcel_rules.join('\n'));
-    setRejectionReasonsText((cfg.rejection_reasons && cfg.rejection_reasons.length ? cfg.rejection_reasons : [...REJECTION_REASONS]).join('\n'));
-    setLatestVersionName(cfg.latest_version_name || cfg.app_version || '2.0.0');
-    setMinSupportedVersionName(cfg.min_supported_version_name || cfg.latest_version_name || cfg.app_version || '2.0.0');
-    setUpdatePolicy(cfg.update_policy || 'auto');
-    setUpdateMessage(cfg.update_message || 'A new version of DailyCab is available with faster booking and live updates.');
-    setUpdateUrl(cfg.update_url || 'https://dailycab.co.in/app.html');
     if (vends.length > 0 && !selectedVendorId) {
       setSelectedVendorId(vends[0].id);
     }
@@ -254,24 +237,24 @@ export default function AdminWorkspace({ activeTab }: Props) {
     await loadAll();
   };
 
-  const handleSaveRules = async () => {
+  const handleSaveRules = async (partial: Partial<BackendConfig>, toastMsg = 'Backend rules updated!') => {
     if (!token || !config) return;
-    const reasons = rejectionReasonsText.split('\n').map((s) => s.trim()).filter(Boolean);
-    const payload: Record<string, unknown> = {
-      booking_rules: bookingRulesText.split('\n').map((s) => s.trim()).filter(Boolean),
-      parcel_rules: parcelRulesText.split('\n').map((s) => s.trim()).filter(Boolean),
-      parcel_weights: config.parcel_weights,
-      rejection_reasons: reasons.length ? reasons : [...REJECTION_REASONS],
+    const payload: Partial<BackendConfig> = {
+      booking_rules: partial.booking_rules ?? config.booking_rules,
+      parcel_rules: partial.parcel_rules ?? config.parcel_rules,
+      parcel_weights: partial.parcel_weights ?? config.parcel_weights,
+      rejection_reasons: partial.rejection_reasons ?? config.rejection_reasons,
+      route_points: partial.route_points ?? config.route_points,
     };
-    if (isSuperAdmin) {
-      payload.latest_version_name = latestVersionName.trim();
-      payload.min_supported_version_name = minSupportedVersionName.trim();
-      payload.update_policy = updatePolicy;
-      payload.update_message = updateMessage.trim();
-      payload.update_url = updateUrl.trim();
+    if (isSuperAdmin && (partial.latest_version_name !== undefined || partial.min_supported_version_name !== undefined || partial.update_policy !== undefined || partial.update_message !== undefined || partial.update_url !== undefined)) {
+      payload.latest_version_name = partial.latest_version_name;
+      payload.min_supported_version_name = partial.min_supported_version_name;
+      payload.update_policy = partial.update_policy;
+      payload.update_message = partial.update_message;
+      payload.update_url = partial.update_url;
     }
     await api.updateRules(token, payload);
-    setToast('Backend rules updated!');
+    setToast(toastMsg);
     await loadAll();
   };
 
@@ -689,65 +672,11 @@ export default function AdminWorkspace({ activeTab }: Props) {
       )}
 
       {activeTab === 'rules' && config && (
-        <div className="space-y-4">
-          <h1 className="text-2xl font-black text-brand-blueDeep">Live Backend Rules &amp; Rates</h1>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="glass-panel-dark rounded-2xl p-4 space-y-2">
-              <div className="text-xs font-bold text-brand-blue">Booking Rules (1 per line)</div>
-              <textarea rows={7} value={bookingRulesText} onChange={(e) => setBookingRulesText(e.target.value)}
-                className="w-full p-3 rounded-xl bg-slate-50 border border-blue-200 text-xs text-slate-900" />
-            </div>
-            <div className="glass-panel-dark rounded-2xl p-4 space-y-2">
-              <div className="text-xs font-bold text-lime-900">Parcel Rules (1 per line)</div>
-              <textarea rows={7} value={parcelRulesText} onChange={(e) => setParcelRulesText(e.target.value)}
-                className="w-full p-3 rounded-xl bg-slate-50 border border-lime-300 text-xs text-slate-900" />
-            </div>
-          </div>
-          <div className="glass-panel-dark rounded-2xl p-4 space-y-2">
-            <div className="text-xs font-bold text-rose-800">Booking Rejection Reasons (1 per line)</div>
-            <textarea rows={5} value={rejectionReasonsText} onChange={(e) => setRejectionReasonsText(e.target.value)}
-              className="w-full p-3 rounded-xl bg-slate-50 border border-rose-200 text-xs text-slate-900" />
-          </div>
-          {isSuperAdmin && (
-            <div className="glass-panel-dark rounded-2xl p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-xs font-bold text-brand-blueDeep">App Version &amp; Update Policy (Super Admin Only)</div>
-                <span className="text-[11px] font-mono text-brand-blue">Config API: /api/v1/config/app-config</span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Latest Version Name</label>
-                  <input type="text" value={latestVersionName} onChange={(e) => setLatestVersionName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-blue-200 text-xs font-mono text-slate-900" />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Min Supported Version Name</label>
-                  <input type="text" value={minSupportedVersionName} onChange={(e) => setMinSupportedVersionName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-blue-200 text-xs font-mono text-slate-900" />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Update Enforcement</label>
-                  <select value={updatePolicy} onChange={(e) => setUpdatePolicy(e.target.value as 'auto' | 'soft' | 'force' | 'none')}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-blue-200 text-xs text-slate-900">
-                    <option value="auto">Auto (Min = Force, Latest = Soft)</option>
-                    <option value="soft">Soft Update (&lt; Latest)</option>
-                    <option value="force">Force Update (&lt; Latest)</option>
-                    <option value="none">Disabled</option>
-                  </select>
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <input type="text" value={updateMessage} onChange={(e) => setUpdateMessage(e.target.value)} placeholder="Update Message"
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-blue-200 text-xs text-slate-900" />
-                <input type="url" value={updateUrl} onChange={(e) => setUpdateUrl(e.target.value)} placeholder="Store / Update URL"
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-blue-200 text-xs text-slate-900" />
-              </div>
-            </div>
-          )}
-          <button type="button" onClick={handleSaveRules} className="px-6 py-3 rounded-xl btn-bio-electric text-xs font-bold uppercase">
-            Save &amp; Publish Backend Rules
-          </button>
-        </div>
+        <AdminRulesSection
+          config={config}
+          isSuperAdmin={isSuperAdmin}
+          onSaveConfig={handleSaveRules}
+        />
       )}
 
       {activeTab === 'users' && isSuperAdmin && (

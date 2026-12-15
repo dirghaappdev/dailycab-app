@@ -447,7 +447,11 @@ export default function PassengerWorkspace({ activeTab, onTabChange, promoOffer,
                 <div className="p-4 rounded-2xl bg-emerald-50 border border-lime-300 space-y-2">
                   <div className="text-xs font-bold uppercase text-lime-900">Booking Rules (From Backend)</div>
                   <ul className="list-disc pl-4 text-xs text-slate-700 space-y-1">
-                    {config?.booking_rules.map((r, i) => <li key={i}>{r}</li>)}
+                    {config?.booking_rules.map((r, i) => {
+                      const isReq = /^\[required\]\s*/i.test(r);
+                      const txt = isReq ? r.replace(/^\[required\]\s*/i, '') : r;
+                      return <li key={i}>{isReq && <span className="inline-block mr-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-black uppercase">Required</span>}{txt}</li>;
+                    })}
                   </ul>
                 </div>
                 <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3">
@@ -532,7 +536,11 @@ export default function PassengerWorkspace({ activeTab, onTabChange, promoOffer,
                 <div className="p-4 rounded-2xl bg-emerald-50 border border-lime-300 space-y-2">
                   <div className="text-xs font-bold uppercase text-lime-900">Parcel Rules (From Backend)</div>
                   <ul className="list-disc pl-4 text-xs text-slate-700 space-y-1">
-                    {config.parcel_rules.map((r, i) => <li key={i}>{r}</li>)}
+                    {config.parcel_rules.map((r, i) => {
+                      const isReq = /^\[required\]\s*/i.test(r);
+                      const txt = isReq ? r.replace(/^\[required\]\s*/i, '') : r;
+                      return <li key={i}>{isReq && <span className="inline-block mr-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-black uppercase">Required</span>}{txt}</li>;
+                    })}
                   </ul>
                 </div>
                 <div className="flex gap-2">

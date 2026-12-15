@@ -1251,7 +1251,11 @@
               <i class="fa-solid fa-server"></i> Booking Rules (Live Backend Policy)
             </span>
             <ul class="space-y-1.5 text-xs text-slate-700 list-disc pl-4">
-              ${state.backendConfig.bookingRules.map(rule => `<li>${escapeHtml(rule)}</li>`).join('')}
+              ${state.backendConfig.bookingRules.map(rule => {
+                const isReq = /^\[required\]\s*/i.test(String(rule || ''));
+                const txt = isReq ? String(rule).replace(/^\[required\]\s*/i, '') : String(rule || '');
+                return `<li>${isReq ? '<span class="inline-block mr-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-black uppercase">Required</span>' : ''}${escapeHtml(txt)}</li>`;
+              }).join('')}
             </ul>
           </div>
 
@@ -1497,7 +1501,11 @@
               <i class="fa-solid fa-server"></i> Parcel Rules (Backend Policy)
             </div>
             <ul class="space-y-1.5 text-xs text-slate-700 list-disc pl-4">
-              ${state.backendConfig.parcelRules.map(rule => `<li>${escapeHtml(rule)}</li>`).join('')}
+              ${state.backendConfig.parcelRules.map(rule => {
+                const isReq = /^\[required\]\s*/i.test(String(rule || ''));
+                const txt = isReq ? String(rule).replace(/^\[required\]\s*/i, '') : String(rule || '');
+                return `<li>${isReq ? '<span class="inline-block mr-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-black uppercase">Required</span>' : ''}${escapeHtml(txt)}</li>`;
+              }).join('')}
             </ul>
           </div>
 
@@ -2845,209 +2853,685 @@
   };
 
   // --- Admin Backend Rules & Parcel Pricing Configurator ---
+  let adminRulesTab = 'booking'; // 'booking' | 'rejections' | 'rates' | 'points' | 'version'
+  let adminRulesEditCtx = null;  // { section, key, subKey? }
+
+  function getRuleArrayBySection(section) {
+    if (section === 'bookingRules') {
+      if (!Array.isArray(state.backendConfig.bookingRules)) state.backendConfig.bookingRules = [];
+      return state.backendConfig.bookingRules;
+    }
+    if (section === 'parcelRules') {
+      if (!Array.isArray(state.backendConfig.parcelRules)) state.backendConfig.parcelRules = [];
+      return state.backendConfig.parcelRules;
+    }
+    if (section === 'rejectionReasons') {
+      if (!Array.isArray(state.backendConfig.rejectionReasons) || state.backendConfig.rejectionReasons.length === 0) {
+        state.backendConfig.rejectionReasons = [...(Store.REJECTION_REASONS || ['Passenger Not Reachable', 'Duplicate Booking', 'Travel Plan Cancelled', 'Other'])];
+      }
+      return state.backendConfig.rejectionReasons;
+    }
+    return [];
+  }
+
+  function renderStructuredListSection({ section, title, subtitle, accentClass, placeholder, allowMandatory = false, minItems = 0 }) {
+    const items = getRuleArrayBySection(section);
+    return `
+      <div class="futuristic-card rounded-3xl p-5 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 class="font-display font-bold text-base ${accentClass}">${title}</h2>
+            <p class="text-[11px] text-slate-600">${subtitle}</p>
+          </div>
+          <span class="self-start sm:self-auto px-2.5 py-1 rounded-full bg-blue-50 border border-blue-200 text-[11px] font-bold text-brand-blue">
+            ${items.length} Item${items.length === 1 ? '' : 's'}
+          </span>
+        </div>
+
+        <form onsubmit="addConfigListItem(event, '${section}', ${allowMandatory})" class="space-y-2 p-3.5 rounded-2xl bg-slate-50 border border-blue-200">
+          <div class="flex flex-col sm:flex-row gap-2">
+            <div class="flex-1">
+              <label class="block text-[11px] font-semibold text-slate-700 mb-1">
+                New Item <span class="text-rose-600">* (Required)</span>
+              </label>
+              <input id="add-input-${section}" type="text" required placeholder="${escapeHtml(placeholder)}"
+                class="w-full px-3.5 py-2 rounded-xl bg-white border border-blue-200 text-xs text-slate-900 placeholder-slate-400">
+            </div>
+            <div class="flex items-end">
+              <button type="submit" class="w-full sm:w-auto px-4 py-2 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider whitespace-nowrap">
+                <i class="fa-solid fa-plus mr-1 text-brand-greenLight"></i>Add
+              </button>
+            </div>
+          </div>
+          ${allowMandatory ? `
+            <label class="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-700 cursor-pointer">
+              <input id="add-req-${section}" type="checkbox" class="accent-blue-600 w-3.5 h-3.5">
+              <span>Mark as <strong>Mandatory / Required</strong> rule (shows Required badge to passengers)</span>
+            </label>
+          ` : ''}
+        </form>
+
+        <div class="space-y-2">
+          ${items.length === 0 ? `
+            <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-500 text-center">
+              No items configured yet. Use the required field above to add one.
+            </div>
+          ` : items.map((rawVal, idx) => {
+            const text = String(rawVal || '');
+            const isMandatory = allowMandatory && /^\[required\]\s*/i.test(text);
+            const cleanDisplay = isMandatory ? text.replace(/^\[required\]\s*/i, '') : text;
+            const isEditing = adminRulesEditCtx && adminRulesEditCtx.section === section && adminRulesEditCtx.key === idx;
+
+            if (isEditing) {
+              return `
+                <form onsubmit="saveEditedListItem(event, '${section}', ${idx}, ${allowMandatory})"
+                  class="p-3 rounded-2xl bg-blue-50/80 border-2 border-brand-blue space-y-2.5">
+                  <div>
+                    <label class="block text-[11px] font-semibold text-brand-blueDeep mb-1">
+                      Edit Item #${idx + 1} <span class="text-rose-600">* (Required)</span>
+                    </label>
+                    <input id="edit-input-${section}-${idx}" type="text" required value="${escapeHtml(cleanDisplay)}"
+                      class="w-full px-3.5 py-2 rounded-xl bg-white border border-blue-200 text-xs text-slate-900">
+                  </div>
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    ${allowMandatory ? `
+                      <label class="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                        <input id="edit-req-${section}-${idx}" type="checkbox" ${isMandatory ? 'checked' : ''} class="accent-blue-600 w-3.5 h-3.5">
+                        <span>Mandatory / Required rule</span>
+                      </label>
+                    ` : '<span></span>'}
+                    <div class="flex items-center gap-2">
+                      <button type="button" onclick="cancelRuleItemEdit()"
+                        class="px-3 py-1.5 rounded-lg bg-white border border-blue-200 text-xs font-bold text-slate-600 hover:text-brand-blue">
+                        Cancel
+                      </button>
+                      <button type="submit"
+                        class="px-3.5 py-1.5 rounded-lg btn-bio-electric text-xs font-bold">
+                        Save
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              `;
+            }
+
+            return `
+              <div class="p-3 rounded-2xl bg-white border border-blue-100 hover:border-blue-300 flex items-start justify-between gap-3 transition">
+                <div class="flex items-start gap-2.5 min-w-0 flex-1">
+                  <span class="w-6 h-6 rounded-lg bg-blue-50 text-brand-blue text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">${idx + 1}</span>
+                  <div class="min-w-0 flex-1">
+                    ${isMandatory ? '<span class="inline-block mb-1 mr-1.5 px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-black uppercase">Required</span>' : ''}
+                    <span class="text-xs text-slate-800 leading-relaxed break-words">${escapeHtml(cleanDisplay)}</span>
+                  </div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button type="button" onclick="startRuleItemEdit('${section}', ${idx})" title="Edit"
+                    class="w-8 h-8 rounded-lg bg-blue-50 hover:bg-blue-100 text-brand-blue flex items-center justify-center text-xs transition">
+                    <i class="fa-solid fa-pen"></i>
+                  </button>
+                  <button type="button" onclick="deleteConfigListItem('${section}', ${idx}, ${minItems})" title="Delete"
+                    class="w-8 h-8 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center text-xs transition">
+                    <i class="fa-solid fa-trash"></i>
+                  </button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  window.switchAdminRulesTab = function (tabId) {
+    adminRulesTab = tabId || 'booking';
+    adminRulesEditCtx = null;
+    renderApp();
+  };
+
+  window.startRuleItemEdit = function (section, key, subKey = null) {
+    adminRulesEditCtx = { section, key, subKey };
+    renderApp();
+    setTimeout(() => {
+      const targetId = subKey !== null && subKey !== undefined
+        ? `edit-input-${section}-${key}-${subKey}`
+        : `edit-input-${section}-${key}`;
+      const el = document.getElementById(targetId);
+      if (el) {
+        el.focus();
+        if (typeof el.select === 'function') el.select();
+      }
+    }, 10);
+  };
+
+  window.cancelRuleItemEdit = function () {
+    adminRulesEditCtx = null;
+    renderApp();
+  };
+
+  window.addConfigListItem = function (e, section, allowMandatory = false) {
+    e.preventDefault();
+    const input = document.getElementById(`add-input-${section}`);
+    const reqBox = allowMandatory ? document.getElementById(`add-req-${section}`) : null;
+    const raw = (input?.value || '').trim();
+    if (!raw) {
+      showToast('This field is required.', 'error');
+      input?.focus();
+      return;
+    }
+    const items = getRuleArrayBySection(section);
+    const val = allowMandatory && reqBox?.checked ? `[Required] ${raw.replace(/^\[required\]\s*/i, '')}` : raw;
+    if (items.some(x => String(x).trim().toLowerCase() === val.toLowerCase())) {
+      showToast('This item already exists.', 'info');
+      return;
+    }
+    items.push(val);
+    adminRulesEditCtx = null;
+    showToast('Item added & published!', 'success');
+    saveAndRender();
+  };
+
+  window.saveEditedListItem = function (e, section, idx, allowMandatory = false) {
+    e.preventDefault();
+    const input = document.getElementById(`edit-input-${section}-${idx}`);
+    const reqBox = allowMandatory ? document.getElementById(`edit-req-${section}-${idx}`) : null;
+    const raw = (input?.value || '').trim();
+    if (!raw) {
+      showToast('Item text is required.', 'error');
+      input?.focus();
+      return;
+    }
+    const items = getRuleArrayBySection(section);
+    if (idx < 0 || idx >= items.length) return;
+    items[idx] = allowMandatory && reqBox?.checked ? `[Required] ${raw.replace(/^\[required\]\s*/i, '')}` : raw;
+    adminRulesEditCtx = null;
+    showToast('Item updated & published!', 'success');
+    saveAndRender();
+  };
+
+  window.deleteConfigListItem = function (section, idx, minItems = 0) {
+    const items = getRuleArrayBySection(section);
+    if (items.length <= minItems) {
+      showToast(`At least ${minItems} item must remain configured.`, 'error');
+      return;
+    }
+    items.splice(idx, 1);
+    adminRulesEditCtx = null;
+    showToast('Item removed.', 'info');
+    saveAndRender();
+  };
+
+  window.addParcelWeightRate = function (e) {
+    e.preventDefault();
+    const label = (document.getElementById('add-weight-label')?.value || '').trim();
+    const minPrice = Number(document.getElementById('add-weight-min')?.value || 0);
+    const maxPrice = Number(document.getElementById('add-weight-max')?.value || 0);
+    if (!label || minPrice <= 0) {
+      showToast('Weight label and valid Min ₹ are required.', 'error');
+      return;
+    }
+    if (!Array.isArray(state.backendConfig.parcelWeights)) state.backendConfig.parcelWeights = [];
+    state.backendConfig.parcelWeights.push({
+      id: Store.generateId('w'),
+      label,
+      minPrice,
+      maxPrice: Math.max(minPrice, maxPrice)
+    });
+    adminRulesEditCtx = null;
+    showToast('Parcel weight rate added!', 'success');
+    saveAndRender();
+  };
+
+  window.saveEditedWeightRate = function (e, idx) {
+    e.preventDefault();
+    const w = (state.backendConfig.parcelWeights || [])[idx];
+    if (!w) return;
+    const label = (document.getElementById(`edit-input-parcelWeight-${idx}`)?.value || '').trim();
+    const minPrice = Number(document.getElementById(`edit-wmin-parcelWeight-${idx}`)?.value || 0);
+    const maxPrice = Number(document.getElementById(`edit-wmax-parcelWeight-${idx}`)?.value || 0);
+    if (!label || minPrice <= 0) {
+      showToast('Weight label and valid Min ₹ are required.', 'error');
+      return;
+    }
+    w.label = label;
+    w.minPrice = minPrice;
+    w.maxPrice = Math.max(minPrice, maxPrice);
+    adminRulesEditCtx = null;
+    showToast('Parcel rate updated!', 'success');
+    saveAndRender();
+  };
+
+  window.deleteParcelWeightRate = function (idx) {
+    if (!Array.isArray(state.backendConfig.parcelWeights) || state.backendConfig.parcelWeights.length <= 1) {
+      showToast('At least 1 parcel weight tier must remain.', 'error');
+      return;
+    }
+    state.backendConfig.parcelWeights.splice(idx, 1);
+    adminRulesEditCtx = null;
+    showToast('Weight tier deleted.', 'info');
+    saveAndRender();
+  };
+
+  function syncPopularCitiesFromRoutePoints() {
+    const cities = Object.keys(state.backendConfig.routePoints || {});
+    if (cities.length > 0) state.backendConfig.popularCities = cities;
+  }
+
+  window.addRoutePointSpot = function (e, forcedCity = null) {
+    e.preventDefault();
+    const cityInput = forcedCity ? null : document.getElementById('add-route-city');
+    const spotInput = document.getElementById(forcedCity ? `add-spot-for-${forcedCity}` : 'add-route-spot');
+    const city = (forcedCity || cityInput?.value || '').trim();
+    const spot = (spotInput?.value || '').trim();
+    if (!city || !spot) {
+      showToast('Both City and Spot Name are required.', 'error');
+      return;
+    }
+    if (!state.backendConfig.routePoints) state.backendConfig.routePoints = {};
+    const existingKey = Object.keys(state.backendConfig.routePoints).find(k => k.toLowerCase() === city.toLowerCase()) || city;
+    if (!Array.isArray(state.backendConfig.routePoints[existingKey])) state.backendConfig.routePoints[existingKey] = [];
+    if (!state.backendConfig.routePoints[existingKey].some(p => p.toLowerCase() === spot.toLowerCase())) {
+      state.backendConfig.routePoints[existingKey].push(spot);
+    }
+    syncPopularCitiesFromRoutePoints();
+    adminRulesEditCtx = null;
+    showToast(`Added "${spot}" under ${existingKey}.`, 'success');
+    saveAndRender();
+  };
+
+  window.saveEditedRouteSpot = function (e, cityKey, spotIdx) {
+    e.preventDefault();
+    const input = document.getElementById(`edit-input-routeSpot-${cityKey}-${spotIdx}`);
+    const val = (input?.value || '').trim();
+    if (!val) {
+      showToast('Spot name is required.', 'error');
+      input?.focus();
+      return;
+    }
+    const arr = (state.backendConfig.routePoints || {})[cityKey];
+    if (!Array.isArray(arr) || spotIdx < 0 || spotIdx >= arr.length) return;
+    arr[spotIdx] = val;
+    adminRulesEditCtx = null;
+    showToast('Pickup/Drop spot updated!', 'success');
+    saveAndRender();
+  };
+
+  window.deleteRoutePointSpot = function (cityKey, spotIdx) {
+    const arr = (state.backendConfig.routePoints || {})[cityKey];
+    if (!Array.isArray(arr)) return;
+    arr.splice(spotIdx, 1);
+    if (arr.length === 0) {
+      delete state.backendConfig.routePoints[cityKey];
+    }
+    syncPopularCitiesFromRoutePoints();
+    adminRulesEditCtx = null;
+    showToast('Spot removed.', 'info');
+    saveAndRender();
+  };
+
+  window.deleteRouteCityGroup = function (cityKey) {
+    if (!state.backendConfig.routePoints) return;
+    if (Object.keys(state.backendConfig.routePoints).length <= 1) {
+      showToast('Keep at least one city in route points.', 'error');
+      return;
+    }
+    delete state.backendConfig.routePoints[cityKey];
+    syncPopularCitiesFromRoutePoints();
+    adminRulesEditCtx = null;
+    showToast(`Removed ${cityKey} route points.`, 'info');
+    saveAndRender();
+  };
+
+  window.saveAppVersionPolicy = function (e) {
+    e.preventDefault();
+    const currentUser = getCurrentUser();
+    if (!currentUser || currentUser.role !== 'superadmin') {
+      showToast('Only Super Admin can change app version policy.', 'error');
+      return;
+    }
+    const latestInput = (document.getElementById('cfg-latest-version')?.value || '').trim();
+    const minInput = (document.getElementById('cfg-min-version')?.value || '').trim();
+    const policyInput = (document.getElementById('cfg-update-policy')?.value || 'auto').trim();
+    const msgInput = (document.getElementById('cfg-update-message')?.value || '').trim();
+    const urlInput = (document.getElementById('cfg-update-url')?.value || '').trim();
+
+    const versionRe = /^\d+(?:\.\d+){1,2}$/;
+    if (!latestInput || !versionRe.test(latestInput)) {
+      showToast('Latest Version Name is required (e.g. 2.0.0).', 'error');
+      return;
+    }
+    if (!minInput || !versionRe.test(minInput)) {
+      showToast('Min Supported Version Name is required (e.g. 2.0.0).', 'error');
+      return;
+    }
+    state.backendConfig.latestVersionName = latestInput;
+    state.backendConfig.minSupportedVersionName = minInput;
+    state.backendConfig.updatePolicy = ['auto', 'soft', 'force', 'none'].includes(policyInput) ? policyInput : 'auto';
+    if (msgInput) state.backendConfig.updateMessage = msgInput;
+    if (urlInput) state.backendConfig.updateUrl = urlInput;
+
+    showToast('App version & update policy saved!', 'success');
+    saveAndRender();
+  };
+
   function renderAdminRulesView() {
     const currentUser = getCurrentUser();
     const isSuperAdmin = currentUser && currentUser.role === 'superadmin';
+    const subTabs = [
+      { id: 'booking', label: 'Booking & Parcel Rules', icon: 'fa-list-check' },
+      { id: 'rejections', label: 'Rejection Reasons', icon: 'fa-ban' },
+      { id: 'rates', label: 'Parcel Rates', icon: 'fa-indian-rupee-sign' },
+      { id: 'points', label: 'Pickup & Drop Points', icon: 'fa-location-dot' }
+    ];
+    if (isSuperAdmin) {
+      subTabs.push({ id: 'version', label: 'App Version', icon: 'fa-code-branch' });
+    }
+    if (!subTabs.some(t => t.id === adminRulesTab)) {
+      adminRulesTab = 'booking';
+    }
+
     const latestVer = state.backendConfig.latestVersionName || Store.APP_META.version;
     const minVer = state.backendConfig.minSupportedVersionName || latestVer;
     const updatePolicy = state.backendConfig.updatePolicy || 'auto';
     const updateMsg = state.backendConfig.updateMessage || 'A new version of DailyCab is available with faster booking and live updates.';
     const updateUrl = state.backendConfig.updateUrl || 'https://dailycab.co.in/app.html';
 
-    return `
-      <div class="space-y-6">
-        <div>
-          <h1 class="font-display font-black text-2xl text-brand-blueDeep">Backend Rules &amp; Parcel Rate Matrix</h1>
-          <p class="text-xs text-slate-600">Changes saved here update the live rules and probable parcel rates shown to passengers during booking confirmation.</p>
+    let bodyHtml = '';
+    if (adminRulesTab === 'booking') {
+      bodyHtml = `
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          ${renderStructuredListSection({
+            section: 'bookingRules',
+            title: '<i class="fa-solid fa-car-side mr-1.5"></i>Seat Booking Rules',
+            subtitle: 'Shown to passengers during seat confirmation. Add mandatory or advisory rules.',
+            accentClass: 'text-brand-blue',
+            placeholder: 'e.g. Carry valid photo ID during highway boarding',
+            allowMandatory: true,
+            minItems: 0
+          })}
+          ${renderStructuredListSection({
+            section: 'parcelRules',
+            title: '<i class="fa-solid fa-box-open mr-1.5"></i>Parcel Booking Rules',
+            subtitle: 'Shown before parcel request submission.',
+            accentClass: 'text-lime-900',
+            placeholder: 'e.g. Sender phone must remain reachable until delivery',
+            allowMandatory: true,
+            minItems: 0
+          })}
         </div>
-
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div class="glass-panel-dark rounded-3xl p-5 space-y-3">
-            <h2 class="font-display font-bold text-base text-brand-blue">Passenger Seat Booking Rules (1 per line)</h2>
-            <textarea id="cfg-booking-rules" rows="7"
-              class="w-full p-3.5 rounded-xl bg-slate-50 border border-blue-200 text-xs text-slate-900 leading-relaxed">${escapeHtml(state.backendConfig.bookingRules.join('\n'))}</textarea>
-          </div>
-
-          <div class="glass-panel-dark rounded-3xl p-5 space-y-3">
-            <h2 class="font-display font-bold text-base text-lime-900">Passenger Parcel Rules (1 per line)</h2>
-            <textarea id="cfg-parcel-rules" rows="7"
-              class="w-full p-3.5 rounded-xl bg-slate-50 border border-emerald-300 text-xs text-slate-900 leading-relaxed">${escapeHtml(state.backendConfig.parcelRules.join('\n'))}</textarea>
-          </div>
-        </div>
-
-        <div class="glass-panel-dark rounded-3xl p-5 space-y-3">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-            <h2 class="font-display font-bold text-base text-rose-800">
-              <i class="fa-solid fa-ban mr-1.5 text-rose-600"></i>Booking Rejection Reasons (1 per line)
-            </h2>
-            <span class="text-[11px] text-slate-600">Admins must select one of these reasons when rejecting a ride or parcel. Include <code>Other</code> to allow custom text.</span>
-          </div>
-          <textarea id="cfg-rejection-reasons" rows="5"
-            class="w-full p-3.5 rounded-xl bg-slate-50 border border-rose-200 text-xs text-slate-900 leading-relaxed">${escapeHtml(
-              (Array.isArray(state.backendConfig.rejectionReasons) && state.backendConfig.rejectionReasons.length
-                ? state.backendConfig.rejectionReasons
-                : (Store.REJECTION_REASONS || [])
-              ).join('\n')
-            )}</textarea>
-        </div>
-
-        <div class="glass-panel-dark rounded-3xl p-5 space-y-4">
-          <h2 class="font-display font-bold text-base text-brand-blueDeep">Parcel Weight Probable Rate Ranges (₹)</h2>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            ${state.backendConfig.parcelWeights.map(w => `
-              <div class="p-3.5 rounded-xl bg-blue-50/50 border border-blue-200 space-y-2">
-                <div class="text-xs font-bold text-brand-blueDeep">${escapeHtml(w.label)}</div>
-                <div class="grid grid-cols-2 gap-2">
-                  <div>
-                    <label class="text-[10px] text-slate-600">Min ₹</label>
-                    <input type="number" id="w-min-${w.id}" value="${w.minPrice}" class="w-full px-3 py-1.5 rounded-lg bg-white border border-blue-200 text-xs text-slate-900">
-                  </div>
-                  <div>
-                    <label class="text-[10px] text-slate-600">Max ₹</label>
-                    <input type="number" id="w-max-${w.id}" value="${w.maxPrice}" class="w-full px-3 py-1.5 rounded-lg bg-white border border-blue-200 text-xs text-slate-900">
-                  </div>
-                </div>
-              </div>
-            `).join('')}
-          </div>
-
-          <div class="pt-3 border-t border-blue-100 space-y-2">
-            <h2 class="font-display font-bold text-base text-brand-blueDeep">Predefined Pickup &amp; Drop Points Per City (DB)</h2>
-            <p class="text-[11px] text-slate-600">Format: <code>City Name: Point 1, Point 2, Point 3</code> (1 city per line). Shown as dropdown options when posting or booking rides.</p>
-            <textarea id="cfg-route-points" rows="6"
-              class="w-full p-3.5 rounded-xl bg-slate-50 border border-blue-200 text-xs font-mono text-slate-900 leading-relaxed">${escapeHtml(
-                Object.entries(state.backendConfig.routePoints || {})
-                  .map(([city, pts]) => `${city}: ${(pts || []).join(', ')}`)
-                  .join('\n')
-              )}</textarea>
-          </div>
-
-          ${isSuperAdmin ? `
-            <div class="pt-4 border-t border-blue-100 space-y-4">
-              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <h2 class="font-display font-bold text-base text-brand-blueDeep">
-                    <i class="fa-solid fa-code-branch mr-1.5 text-brand-blue"></i>App Version &amp; Update Policy (Super Admin Only)
-                  </h2>
-                  <p class="text-[11px] text-slate-600">
-                    Controls Soft Update / Force Update responses returned by the Splash Config API (<code>dailycab_get_app_config</code> / <code>/config/app-config</code>).
-                  </p>
-                </div>
-                <span class="self-start sm:self-auto px-2.5 py-1 rounded-full bg-blue-50 border border-blue-200 text-[11px] font-bold text-brand-blue">
-                  Web Client v${escapeHtml(Store.APP_META.version)}
-                </span>
-              </div>
-
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">Latest Version Name</label>
-                  <input id="cfg-latest-version" type="text" value="${escapeHtml(latestVer)}" placeholder="e.g. 2.1.0"
-                    class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm font-mono text-slate-900">
-                </div>
-                <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">Min Supported Version Name</label>
-                  <input id="cfg-min-version" type="text" value="${escapeHtml(minVer)}" placeholder="e.g. 2.0.0"
-                    class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm font-mono text-slate-900">
-                </div>
-                <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">Update Enforcement</label>
-                  <select id="cfg-update-policy"
-                    class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
-                    <option value="auto" ${updatePolicy === 'auto' ? 'selected' : ''}>Auto (Below Min = Force, Below Latest = Soft)</option>
-                    <option value="soft" ${updatePolicy === 'soft' ? 'selected' : ''}>Soft Update (Below Latest = Dismissible)</option>
-                    <option value="force" ${updatePolicy === 'force' ? 'selected' : ''}>Force Update (Below Latest = Blocking)</option>
-                    <option value="none" ${updatePolicy === 'none' ? 'selected' : ''}>Disabled (No Update Prompts)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">Update Prompt Message</label>
-                  <input id="cfg-update-message" type="text" value="${escapeHtml(updateMsg)}"
-                    class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
-                </div>
-                <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">Store / Update URL</label>
-                  <input id="cfg-update-url" type="url" value="${escapeHtml(updateUrl)}" placeholder="https://dailycab.co.in/app.html"
-                    class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
-                </div>
-              </div>
+      `;
+    } else if (adminRulesTab === 'rejections') {
+      bodyHtml = renderStructuredListSection({
+        section: 'rejectionReasons',
+        title: '<i class="fa-solid fa-ban mr-1.5 text-rose-600"></i>Booking Rejection Reasons',
+        subtitle: 'Admins must pick one of these reasons when rejecting a seat or parcel booking. Keep "Other" to allow custom text.',
+        accentClass: 'text-rose-800',
+        placeholder: 'e.g. Incorrect Pickup Address',
+        allowMandatory: false,
+        minItems: 1
+      });
+    } else if (adminRulesTab === 'rates') {
+      const weights = state.backendConfig.parcelWeights || [];
+      bodyHtml = `
+        <div class="futuristic-card rounded-3xl p-5 space-y-5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 class="font-display font-bold text-base text-brand-blueDeep">Parcel Weight Probable Rate Ranges (₹)</h2>
+              <p class="text-[11px] text-slate-600">Add, edit, or delete weight tiers used to compute instant parcel price ranges.</p>
             </div>
-          ` : ''}
+            <span class="self-start sm:self-auto px-2.5 py-1 rounded-full bg-blue-50 border border-blue-200 text-[11px] font-bold text-brand-blue">
+              ${weights.length} Tier${weights.length === 1 ? '' : 's'}
+            </span>
+          </div>
 
-          <button type="button" onclick="saveBackendRules()" class="px-6 py-3 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider">
-            <i class="fa-solid fa-cloud-arrow-up mr-1.5 text-brand-greenLight"></i> Save &amp; Publish Rules to App
-          </button>
+          <form onsubmit="addParcelWeightRate(event)" class="p-3.5 rounded-2xl bg-slate-50 border border-blue-200 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+            <div class="sm:col-span-6">
+              <label class="block text-[11px] font-semibold text-slate-700 mb-1">Weight Slab Label <span class="text-rose-600">*</span></label>
+              <input id="add-weight-label" type="text" required placeholder="e.g. 30 – 50 kg (Large Crate)"
+                class="w-full px-3 py-2 rounded-xl bg-white border border-blue-200 text-xs text-slate-900">
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-[11px] font-semibold text-slate-700 mb-1">Min ₹ <span class="text-rose-600">*</span></label>
+              <input id="add-weight-min" type="number" min="10" required placeholder="950"
+                class="w-full px-3 py-2 rounded-xl bg-white border border-blue-200 text-xs text-slate-900">
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-[11px] font-semibold text-slate-700 mb-1">Max ₹ <span class="text-rose-600">*</span></label>
+              <input id="add-weight-max" type="number" min="10" required placeholder="1350"
+                class="w-full px-3 py-2 rounded-xl bg-white border border-blue-200 text-xs text-slate-900">
+            </div>
+            <div class="sm:col-span-2">
+              <button type="submit" class="w-full px-4 py-2 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider">
+                + Add
+              </button>
+            </div>
+          </form>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            ${weights.map((w, idx) => {
+              const isEditing = adminRulesEditCtx && adminRulesEditCtx.section === 'parcelWeight' && adminRulesEditCtx.key === idx;
+              if (isEditing) {
+                return `
+                  <form onsubmit="saveEditedWeightRate(event, ${idx})" class="p-4 rounded-2xl bg-blue-50/80 border-2 border-brand-blue space-y-2.5">
+                    <div>
+                      <label class="block text-[11px] font-semibold text-brand-blueDeep mb-1">Weight Label <span class="text-rose-600">*</span></label>
+                      <input id="edit-input-parcelWeight-${idx}" type="text" required value="${escapeHtml(w.label)}"
+                        class="w-full px-3 py-1.5 rounded-lg bg-white border border-blue-200 text-xs text-slate-900">
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                      <div>
+                        <label class="block text-[10px] text-slate-600">Min ₹ *</label>
+                        <input id="edit-wmin-parcelWeight-${idx}" type="number" min="10" required value="${w.minPrice}"
+                          class="w-full px-3 py-1.5 rounded-lg bg-white border border-blue-200 text-xs text-slate-900">
+                      </div>
+                      <div>
+                        <label class="block text-[10px] text-slate-600">Max ₹ *</label>
+                        <input id="edit-wmax-parcelWeight-${idx}" type="number" min="10" required value="${w.maxPrice}"
+                          class="w-full px-3 py-1.5 rounded-lg bg-white border border-blue-200 text-xs text-slate-900">
+                      </div>
+                    </div>
+                    <div class="flex justify-end gap-2">
+                      <button type="button" onclick="cancelRuleItemEdit()" class="px-3 py-1.5 rounded-lg bg-white border border-blue-200 text-xs font-bold text-slate-600">Cancel</button>
+                      <button type="submit" class="px-3.5 py-1.5 rounded-lg btn-bio-electric text-xs font-bold">Save</button>
+                    </div>
+                  </form>
+                `;
+              }
+              return `
+                <div class="p-4 rounded-2xl bg-white border border-blue-200 flex items-start justify-between gap-3">
+                  <div>
+                    <div class="text-xs font-bold text-brand-blueDeep">${escapeHtml(w.label)}</div>
+                    <div class="text-sm font-black text-brand-blue mt-1">${Store.formatCurrency(w.minPrice)} – ${Store.formatCurrency(w.maxPrice)}</div>
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" onclick="startRuleItemEdit('parcelWeight', ${idx})" title="Edit"
+                      class="w-8 h-8 rounded-lg bg-blue-50 hover:bg-blue-100 text-brand-blue flex items-center justify-center text-xs">
+                      <i class="fa-solid fa-pen"></i>
+                    </button>
+                    <button type="button" onclick="deleteParcelWeightRate(${idx})" title="Delete"
+                      class="w-8 h-8 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center text-xs">
+                      <i class="fa-solid fa-trash"></i>
+                    </button>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
         </div>
+      `;
+    } else if (adminRulesTab === 'points') {
+      const rpEntries = Object.entries(state.backendConfig.routePoints || {});
+      bodyHtml = `
+        <div class="space-y-5">
+          ${getCityDatalistHtml()}
+          <div class="futuristic-card rounded-3xl p-5 space-y-4">
+            <div>
+              <h2 class="font-display font-bold text-base text-brand-blueDeep">Add Predefined Pickup / Drop Spot</h2>
+              <p class="text-[11px] text-slate-600">Add spots per city. Shown in Create Ride and Passenger Booking dropdowns.</p>
+            </div>
+            <form onsubmit="addRoutePointSpot(event)" class="p-3.5 rounded-2xl bg-slate-50 border border-blue-200 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+              <div class="sm:col-span-5">
+                <label class="block text-[11px] font-semibold text-slate-700 mb-1">City Name <span class="text-rose-600">*</span></label>
+                <input id="add-route-city" list="dailycab-cities" type="text" required placeholder="e.g. Shrirampur or Pune"
+                  class="w-full px-3 py-2 rounded-xl bg-white border border-blue-200 text-xs text-slate-900">
+              </div>
+              <div class="sm:col-span-5">
+                <label class="block text-[11px] font-semibold text-slate-700 mb-1">Spot Name <span class="text-rose-600">*</span></label>
+                <input id="add-route-spot" type="text" required placeholder="e.g. Belapur Road Corner"
+                  class="w-full px-3 py-2 rounded-xl bg-white border border-blue-200 text-xs text-slate-900">
+              </div>
+              <div class="sm:col-span-2">
+                <button type="submit" class="w-full px-4 py-2 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider">
+                  + Add
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            ${rpEntries.map(([cityKey, pts]) => {
+              const spotList = Array.isArray(pts) ? pts : [];
+              return `
+                <div class="glass-panel-dark rounded-2xl p-4 space-y-3">
+                  <div class="flex items-center justify-between gap-2">
+                    <div>
+                      <div class="font-display font-bold text-sm text-brand-blueDeep">${escapeHtml(cityKey)}</div>
+                      <div class="text-[11px] text-slate-500">${spotList.length} spot${spotList.length === 1 ? '' : 's'}</div>
+                    </div>
+                    <button type="button" onclick="deleteRouteCityGroup('${escapeHtml(cityKey)}')" title="Remove City"
+                      class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-[11px] font-bold">
+                      <i class="fa-solid fa-trash mr-1"></i>Delete City
+                    </button>
+                  </div>
+
+                  <div class="space-y-1.5">
+                    ${spotList.map((pt, sIdx) => {
+                      const isEditing = adminRulesEditCtx && adminRulesEditCtx.section === 'routeSpot' && adminRulesEditCtx.key === cityKey && adminRulesEditCtx.subKey === sIdx;
+                      if (isEditing) {
+                        return `
+                          <form onsubmit="saveEditedRouteSpot(event, '${escapeHtml(cityKey)}', ${sIdx})" class="flex gap-1.5 items-center">
+                            <input id="edit-input-routeSpot-${escapeHtml(cityKey)}-${sIdx}" type="text" required value="${escapeHtml(pt)}"
+                              class="flex-1 px-3 py-1.5 rounded-lg bg-white border border-brand-blue text-xs text-slate-900">
+                            <button type="submit" class="px-2.5 py-1.5 rounded-lg btn-bio-electric text-[11px] font-bold">Save</button>
+                            <button type="button" onclick="cancelRuleItemEdit()" class="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-bold">Cancel</button>
+                          </form>
+                        `;
+                      }
+                      return `
+                        <div class="px-3 py-2 rounded-xl bg-slate-50 border border-blue-100 flex items-center justify-between gap-2 text-xs">
+                          <span class="text-slate-800 font-medium truncate">${escapeHtml(pt)}</span>
+                          <div class="flex items-center gap-1 shrink-0">
+                            <button type="button" onclick="startRuleItemEdit('routeSpot', '${escapeHtml(cityKey)}', ${sIdx})" title="Edit Spot"
+                              class="w-7 h-7 rounded-lg bg-blue-50 hover:bg-blue-100 text-brand-blue flex items-center justify-center text-[11px]">
+                              <i class="fa-solid fa-pen"></i>
+                            </button>
+                            <button type="button" onclick="deleteRoutePointSpot('${escapeHtml(cityKey)}', ${sIdx})" title="Delete Spot"
+                              class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center text-[11px]">
+                              <i class="fa-solid fa-trash"></i>
+                            </button>
+                          </div>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+
+                  <form onsubmit="addRoutePointSpot(event, '${escapeHtml(cityKey)}')" class="flex gap-1.5 pt-1">
+                    <input id="add-spot-for-${escapeHtml(cityKey)}" type="text" required placeholder="Add spot to ${escapeHtml(cityKey)}..."
+                      class="flex-1 px-3 py-1.5 rounded-lg bg-white border border-blue-200 text-xs text-slate-900">
+                    <button type="submit" class="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-brand-blue text-xs font-bold">
+                      + Add
+                    </button>
+                  </form>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    } else if (adminRulesTab === 'version' && isSuperAdmin) {
+      bodyHtml = `
+        <form onsubmit="saveAppVersionPolicy(event)" class="futuristic-card rounded-3xl p-5 sm:p-6 space-y-4 max-w-3xl">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 class="font-display font-bold text-base text-brand-blueDeep">
+                <i class="fa-solid fa-code-branch mr-1.5 text-brand-blue"></i>App Version &amp; Update Policy (Super Admin Only)
+              </h2>
+              <p class="text-[11px] text-slate-600">
+                Controls Soft Update / Force Update responses returned by the Splash Config API (<code>dailycab_get_app_config</code> / <code>/config/app-config</code>).
+              </p>
+            </div>
+            <span class="self-start sm:self-auto px-2.5 py-1 rounded-full bg-blue-50 border border-blue-200 text-[11px] font-bold text-brand-blue">
+              Web Client v${escapeHtml(Store.APP_META.version)}
+            </span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Latest Version Name <span class="text-rose-600">*</span></label>
+              <input id="cfg-latest-version" type="text" required value="${escapeHtml(latestVer)}" placeholder="e.g. 2.1.0"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm font-mono text-slate-900">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Min Supported Version Name <span class="text-rose-600">*</span></label>
+              <input id="cfg-min-version" type="text" required value="${escapeHtml(minVer)}" placeholder="e.g. 2.0.0"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm font-mono text-slate-900">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Update Enforcement</label>
+              <select id="cfg-update-policy"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+                <option value="auto" ${updatePolicy === 'auto' ? 'selected' : ''}>Auto (Below Min = Force, Below Latest = Soft)</option>
+                <option value="soft" ${updatePolicy === 'soft' ? 'selected' : ''}>Soft Update (Below Latest = Dismissible)</option>
+                <option value="force" ${updatePolicy === 'force' ? 'selected' : ''}>Force Update (Below Latest = Blocking)</option>
+                <option value="none" ${updatePolicy === 'none' ? 'selected' : ''}>Disabled (No Update Prompts)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Update Prompt Message</label>
+              <input id="cfg-update-message" type="text" value="${escapeHtml(updateMsg)}"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Store / Update URL</label>
+              <input id="cfg-update-url" type="url" value="${escapeHtml(updateUrl)}" placeholder="https://dailycab.co.in/app.html"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            </div>
+          </div>
+
+          <button type="submit" class="px-6 py-3 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider">
+            <i class="fa-solid fa-cloud-arrow-up mr-1.5 text-brand-greenLight"></i> Save Version Policy
+          </button>
+        </form>
+      `;
+    }
+
+    return `
+      <div class="space-y-5">
+        <div>
+          <h1 class="font-display font-black text-2xl text-brand-blueDeep">Rules, Rates &amp; App Config</h1>
+          <p class="text-xs text-slate-600">Select a section below to add, edit, or delete individual rules, rejection reasons, rates, pickup spots, or app version policy.</p>
+        </div>
+
+        <div class="flex flex-wrap gap-2 pb-1">
+          ${subTabs.map(t => `
+            <button type="button" onclick="switchAdminRulesTab('${t.id}')"
+              class="px-3.5 py-2 rounded-xl text-xs font-bold transition inline-flex items-center gap-1.5 ${
+                adminRulesTab === t.id
+                  ? 'bg-brand-blue text-white shadow-sm'
+                  : 'bg-white text-slate-600 hover:text-brand-blue border border-blue-200'
+              }">
+              <i class="fa-solid ${t.icon}"></i>
+              <span>${escapeHtml(t.label)}</span>
+            </button>
+          `).join('')}
+        </div>
+
+        ${bodyHtml}
       </div>
     `;
   }
-
-  window.saveBackendRules = function () {
-    const bkLines = document.getElementById('cfg-booking-rules').value.split('\n').map(s => s.trim()).filter(Boolean);
-    const pclLines = document.getElementById('cfg-parcel-rules').value.split('\n').map(s => s.trim()).filter(Boolean);
-    const rejLines = (document.getElementById('cfg-rejection-reasons')?.value || '').split('\n').map(s => s.trim()).filter(Boolean);
-    state.backendConfig.bookingRules = bkLines;
-    state.backendConfig.parcelRules = pclLines;
-    state.backendConfig.rejectionReasons = rejLines.length > 0
-      ? Array.from(new Set(rejLines))
-      : [...(Store.REJECTION_REASONS || ['Passenger Not Reachable', 'Duplicate Booking', 'Travel Plan Cancelled', 'Other'])];
-
-    state.backendConfig.parcelWeights.forEach(w => {
-      const minVal = Number(document.getElementById(`w-min-${w.id}`)?.value || w.minPrice);
-      const maxVal = Number(document.getElementById(`w-max-${w.id}`)?.value || w.maxPrice);
-      w.minPrice = minVal;
-      w.maxPrice = Math.max(minVal, maxVal);
-    });
-
-    const routeLines = (document.getElementById('cfg-route-points')?.value || '').split('\n').map(s => s.trim()).filter(Boolean);
-    if (routeLines.length > 0) {
-      const nextPoints = {};
-      const nextCities = [];
-      routeLines.forEach(line => {
-        const colonIdx = line.indexOf(':');
-        if (colonIdx <= 0) return;
-        const city = line.slice(0, colonIdx).trim();
-        const pts = line.slice(colonIdx + 1).split(',').map(p => p.trim()).filter(Boolean);
-        if (city && pts.length > 0) {
-          nextPoints[city] = pts;
-          nextCities.push(city);
-        }
-      });
-      if (Object.keys(nextPoints).length > 0) {
-        state.backendConfig.routePoints = nextPoints;
-        state.backendConfig.popularCities = nextCities;
-      }
-    }
-
-    const currentUser = getCurrentUser();
-    if (currentUser && currentUser.role === 'superadmin') {
-      const latestInput = (document.getElementById('cfg-latest-version')?.value || '').trim();
-      const minInput = (document.getElementById('cfg-min-version')?.value || '').trim();
-      const policyInput = (document.getElementById('cfg-update-policy')?.value || 'auto').trim();
-      const msgInput = (document.getElementById('cfg-update-message')?.value || '').trim();
-      const urlInput = (document.getElementById('cfg-update-url')?.value || '').trim();
-
-      const versionRe = /^\d+(?:\.\d+){1,2}$/;
-      if (latestInput && !versionRe.test(latestInput)) {
-        showToast('Latest Version Name must look like 2.0.0 or 2.1.', 'error');
-        return;
-      }
-      if (minInput && !versionRe.test(minInput)) {
-        showToast('Min Supported Version Name must look like 2.0.0 or 1.9.', 'error');
-        return;
-      }
-      if (latestInput) state.backendConfig.latestVersionName = latestInput;
-      if (minInput) state.backendConfig.minSupportedVersionName = minInput;
-      state.backendConfig.updatePolicy = ['auto', 'soft', 'force', 'none'].includes(policyInput) ? policyInput : 'auto';
-      if (msgInput) state.backendConfig.updateMessage = msgInput;
-      if (urlInput) state.backendConfig.updateUrl = urlInput;
-    }
-
-    showToast('Live backend rules & parcel rates updated!', 'success');
-    saveAndRender();
-  };
 
   // --- Admin / Super Admin Users & Role Management View ---
   let adminUsersSubTab = 'assign'; // 'assign' | 'create'
