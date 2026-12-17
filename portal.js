@@ -860,6 +860,7 @@
   };
 
   window.handleResetDemo = function () {
+    if (!requireSuperAdminDbAccess()) return;
     if (!window.confirm('Clear all rides, bookings, parcels, and extra users to start fresh (Super Admin only)?')) return;
     state = Store.resetDemoState();
     activeTab = '';
@@ -933,6 +934,7 @@
   // =========================================================
   function renderApp() {
     const user = getCurrentUser();
+    updateCloudStatusBadge();
     const authScreen = document.getElementById('auth-screen');
     const appShell = document.getElementById('app-shell');
 
@@ -5572,8 +5574,24 @@
     refreshNotifications: () => syncNotifications(true)
   };
 
+  function isSuperAdminUser() {
+    const user = getCurrentUser();
+    return Boolean(user && user.role === 'superadmin');
+  }
+
+  function requireSuperAdminDbAccess() {
+    if (isSuperAdminUser()) return true;
+    showToast('Only Super Admin can manage database connections.', 'error');
+    return false;
+  }
+
   function updateCloudStatusBadge(status) {
     const s = status || (Store.getCloudStatus ? Store.getCloudStatus() : { mode: 'local', connected: false });
+    const isSuperAdmin = isSuperAdminUser();
+    document.querySelectorAll('[data-cloud-status-btn]').forEach(btn => {
+      btn.classList.toggle('hidden', !isSuperAdmin);
+      btn.classList.toggle('inline-flex', isSuperAdmin);
+    });
     document.querySelectorAll('[data-cloud-dot]').forEach(dot => {
       if (s.connected) {
         dot.className = 'w-2 h-2 rounded-full bg-brand-green';
@@ -5638,6 +5656,7 @@
   };
 
   window.openFirebaseSetupModal = function () {
+    if (!requireSuperAdminDbAccess()) return;
     const status = Store.getCloudStatus ? Store.getCloudStatus() : { mode: 'local', connected: false };
     const isFb = status.mode === 'firestore';
     const modalRoot = document.getElementById('modal-root');
@@ -5744,6 +5763,7 @@
 
   window.handleConnectSupabase = async function (e) {
     e.preventDefault();
+    if (!requireSuperAdminDbAccess()) return;
     const url = (document.getElementById('sb-url-input')?.value || '').trim();
     const anonKey = (document.getElementById('sb-anon-input')?.value || '').trim();
     const useEdgeFunctionOtp = Boolean(document.getElementById('sb-edge-otp')?.checked);
@@ -5768,6 +5788,7 @@
 
   window.handleConnectFirebase = async function (e) {
     e.preventDefault();
+    if (!requireSuperAdminDbAccess()) return;
     const raw = document.getElementById('fb-config-input')?.value || '';
     const parsed = extractFirebaseConfig(raw);
     if (!parsed) {
@@ -5790,6 +5811,7 @@
   };
 
   window.handleDisconnectFirebaseOverride = async function () {
+    if (!requireSuperAdminDbAccess()) return;
     closeModal();
     await Store.clearFirebaseConfigOverride();
     state = Store.loadState();
