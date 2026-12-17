@@ -5585,12 +5585,47 @@
     return false;
   }
 
+  function createSuperAdminCloudButton() {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.setAttribute('data-cloud-status-btn', '');
+    btn.setAttribute('onclick', 'openFirebaseSetupModal()');
+    btn.title = 'Database Connection Status';
+    btn.className = 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-semibold text-white transition';
+    btn.innerHTML = '<span data-cloud-dot class="w-2 h-2 rounded-full bg-amber-300"></span><span data-cloud-label class="hidden md:inline">Local DB</span>';
+    return btn;
+  }
+
   function updateCloudStatusBadge(status) {
     const s = status || (Store.getCloudStatus ? Store.getCloudStatus() : { mode: 'local', connected: false });
     const isSuperAdmin = isSuperAdminUser();
+    const slot = document.getElementById('superadmin-db-slot');
+
+    if (!isSuperAdmin) {
+      if (slot) slot.innerHTML = '';
+      document.querySelectorAll('[data-cloud-status-btn]').forEach(btn => {
+        btn.style.display = 'none';
+        if (typeof btn.remove === 'function') btn.remove();
+      });
+      return;
+    }
+
+    if (!document.querySelector('[data-cloud-status-btn]')) {
+      const btn = createSuperAdminCloudButton();
+      if (slot) {
+        slot.appendChild(btn);
+      } else {
+        const previewBtn = document.getElementById('btn-mobile-preview');
+        if (previewBtn && previewBtn.parentNode) {
+          previewBtn.parentNode.insertBefore(btn, previewBtn);
+        }
+      }
+    }
+
     document.querySelectorAll('[data-cloud-status-btn]').forEach(btn => {
-      btn.classList.toggle('hidden', !isSuperAdmin);
-      btn.classList.toggle('inline-flex', isSuperAdmin);
+      btn.classList.remove('hidden');
+      btn.classList.add('inline-flex');
+      if (btn.style) btn.style.display = '';
     });
     document.querySelectorAll('[data-cloud-dot]').forEach(dot => {
       if (s.connected) {
