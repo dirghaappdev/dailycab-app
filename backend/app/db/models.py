@@ -123,6 +123,7 @@ class PhoneOtp(Base):
     __tablename__ = "phone_otps"
 
     phone = Column(String(20), primary_key=True)
+    purpose = Column(String(24), nullable=False, default="signup")
     otp_hash = Column(String(255), nullable=False)
     expires_at = Column(DateTime(timezone=True), nullable=False)
     attempts = Column(Integer, nullable=False, default=0)

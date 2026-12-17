@@ -11,6 +11,7 @@ class CheckPhoneRequest(BaseModel):
 
 class SendOtpRequest(BaseModel):
     phone: str = Field(pattern=r"^\d{10}$", description="10-digit mobile number")
+    purpose: str = Field(default="signup", pattern="^(signup|forgot_pin)$")
 
 
 class VerifyOtpRequest(BaseModel):
@@ -54,6 +55,12 @@ class ResetUserPinRequest(BaseModel):
 
 class ChangePinRequest(BaseModel):
     current_pin: str = Field(pattern=r"^\d{6}$", description="Current 6-digit numeric PIN")
+    new_pin: str = Field(pattern=r"^\d{6}$", description="New 6-digit numeric PIN")
+
+
+class ForgotPinResetRequest(BaseModel):
+    phone: str = Field(pattern=r"^\d{10}$", description="10-digit mobile number")
+    verification_token: str = Field(min_length=8, description="Verified Forgot PIN OTP token")
     new_pin: str = Field(pattern=r"^\d{6}$", description="New 6-digit numeric PIN")
 
 

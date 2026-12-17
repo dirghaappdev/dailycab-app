@@ -62,16 +62,22 @@ export const api = {
       body: JSON.stringify({ identifier, pin }),
     }),
 
-  sendPhoneOtp: (phone: string) =>
-    request<{ ok: boolean; phone: string; expires_in: number; test_otp?: string }>('/auth/send-otp', {
+  sendPhoneOtp: (phone: string, purpose: 'signup' | 'forgot_pin' = 'signup') =>
+    request<{ ok: boolean; phone: string; purpose?: string; expires_in: number; test_otp?: string }>('/auth/send-otp', {
       method: 'POST',
-      body: JSON.stringify({ phone }),
+      body: JSON.stringify({ phone, purpose }),
     }),
 
   verifyPhoneOtp: (phone: string, otp: string) =>
     request<{ ok: boolean; phone: string; verification_token: string }>('/auth/verify-otp', {
       method: 'POST',
       body: JSON.stringify({ phone, otp }),
+    }),
+
+  resetPinWithOtp: (payload: { phone: string; verification_token: string; new_pin: string }) =>
+    request<{ access_token: string; user: User }>('/auth/reset-pin-with-otp', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 
   register: (payload: Record<string, unknown>) =>

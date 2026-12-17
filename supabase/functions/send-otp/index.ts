@@ -151,13 +151,15 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    const { phone } = await req.json();
+    const { phone, purpose } = await req.json();
+    const otpPurpose = purpose === "forgot_pin" ? "forgot_pin" : "signup";
     const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 
     const adminClient = createClient(supabaseUrl, serviceRoleKey);
     const { data, error } = await adminClient.rpc("dailycab_request_phone_otp", {
       p_phone: phone,
+      p_purpose: otpPurpose,
     });
 
     if (error || !data?.ok) {

@@ -9,7 +9,7 @@ from app.core.config import settings
 from app.core.security import create_access_token, get_password_hash, verify_password
 from app.db.database import get_db
 from app.db.models import PhoneOtp, User
-from app.schemas.schemas import AuthResponse, CheckPhoneRequest, LoginRequest, RegisterRequest, SendOtpRequest, UserOut, VerifyOtpRequest
+from app.schemas.schemas import AuthResponse, CheckPhoneRequest, ForgotPinResetRequest, LoginRequest, RegisterRequest, SendOtpRequest, UserOut, VerifyOtpRequest
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -28,13 +28,23 @@ def check_phone_exists(payload: CheckPhoneRequest, db: Session = Depends(get_db)
 
 @router.post("/send-otp")
 def send_phone_otp(payload: SendOtpRequest, db: Session = Depends(get_db)):
-    """Generate and store a 6-digit OTP for mobile verification before passenger registration."""
+    """Generate and store a 6-digit OTP for mobile verification (sign-up or forgot-PIN recovery)."""
     phone_norm = payload.phone.strip()
-    if db.query(User).filter(User.phone == phone_norm).first():
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Account with this mobile number already exists.",
-        )
+    purpose = payload.purpose if payload.purpose in ("signup", "forgot_pin") else "signup"
+    existing_user = db.query(User).filter(User.phone == phone_norm, User.is_active == True).first()  # noqa: E712
+
+    if purpose == "forgot_pin":
+        if not existing_user:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="No active account found for this mobile number.",
+            )
+    else:
+        if db.query(User).filter(User.phone == phone_norm).first():
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Account with this mobile number already exists.",
+            )
 
     now = datetime.now(timezone.utc)
     rec = db.query(PhoneOtp).filter(PhoneOtp.phone == phone_norm).first()
@@ -50,6 +60,7 @@ def send_phone_otp(payload: SendOtpRequest, db: Session = Depends(get_db)):
     expires_at = now + timedelta(minutes=5)
 
     if rec:
+        rec.purpose = purpose
         rec.otp_hash = otp_hash
         rec.expires_at = expires_at
         rec.attempts = 0
@@ -60,6 +71,7 @@ def send_phone_otp(payload: SendOtpRequest, db: Session = Depends(get_db)):
         db.add(
             PhoneOtp(
                 phone=phone_norm,
+                purpose=purpose,
                 otp_hash=otp_hash,
                 expires_at=expires_at,
                 attempts=0,
@@ -69,7 +81,7 @@ def send_phone_otp(payload: SendOtpRequest, db: Session = Depends(get_db)):
             )
         )
     db.commit()
-    return {"ok": True, "phone": phone_norm, "expires_in": 300, "test_otp": otp_code}
+    return {"ok": True, "phone": phone_norm, "purpose": purpose, "expires_in": 300, "test_otp": otp_code}
 
 
 @router.post("/verify-otp")
@@ -145,6 +157,38 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     return AuthResponse(access_token=token, user=UserOut.model_validate(user))
 
 
+@router.post("/reset-pin-with-otp", response_model=AuthResponse)
+def reset_pin_with_otp(payload: ForgotPinResetRequest, db: Session = Depends(get_db)):
+    """Reset a forgotten 6-digit PIN after verifying the user's registered mobile number via OTP."""
+    phone_norm = payload.phone.strip()
+    otp_rec = db.query(PhoneOtp).filter(PhoneOtp.phone == phone_norm).first()
+    if (
+        not otp_rec
+        or not otp_rec.verified
+        or otp_rec.purpose != "forgot_pin"
+        or otp_rec.verification_token != payload.verification_token
+        or _as_utc(otp_rec.expires_at) < datetime.now(timezone.utc) - timedelta(minutes=15)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please verify your 10-digit mobile number with Forgot PIN OTP first.",
+        )
+
+    user = db.query(User).filter(User.phone == phone_norm, User.is_active == True).first()  # noqa: E712
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No active account found for this mobile number.")
+
+    user.password_hash = get_password_hash(payload.new_pin)
+    user.failed_login_attempts = 0
+    user.locked_until = None
+    db.delete(otp_rec)
+    db.commit()
+    db.refresh(user)
+
+    token = create_access_token(subject=user.id, role=user.role)
+    return AuthResponse(access_token=token, user=UserOut.model_validate(user))
+
+
 @router.post("/login", response_model=AuthResponse)
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
     """Unified login (no role dropdown) using 6-digit PIN with 5-attempt lockout protection."""
@@ -190,6 +234,38 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     user.failed_login_attempts = 0
     user.locked_until = None
     db.commit()
+
+    token = create_access_token(subject=user.id, role=user.role)
+    return AuthResponse(access_token=token, user=UserOut.model_validate(user))
+
+
+@router.post("/reset-pin-with-otp", response_model=AuthResponse)
+def reset_pin_with_otp(payload: ForgotPinResetRequest, db: Session = Depends(get_db)):
+    """Reset a forgotten 6-digit PIN after verifying the user's registered mobile number via OTP."""
+    phone_norm = payload.phone.strip()
+    otp_rec = db.query(PhoneOtp).filter(PhoneOtp.phone == phone_norm).first()
+    if (
+        not otp_rec
+        or not otp_rec.verified
+        or otp_rec.purpose != "forgot_pin"
+        or otp_rec.verification_token != payload.verification_token
+        or _as_utc(otp_rec.expires_at) < datetime.now(timezone.utc) - timedelta(minutes=15)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please verify your 10-digit mobile number with Forgot PIN OTP first.",
+        )
+
+    user = db.query(User).filter(User.phone == phone_norm, User.is_active == True).first()  # noqa: E712
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No active account found for this mobile number.")
+
+    user.password_hash = get_password_hash(payload.new_pin)
+    user.failed_login_attempts = 0
+    user.locked_until = None
+    db.delete(otp_rec)
+    db.commit()
+    db.refresh(user)
 
     token = create_access_token(subject=user.id, role=user.role)
     return AuthResponse(access_token=token, user=UserOut.model_validate(user))

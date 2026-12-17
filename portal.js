@@ -103,7 +103,9 @@
   // =========================================================
   let authActivePhone = '';
   let regPhoneVerification = { phone: '', token: '' };
+  let forgotPhoneVerification = { phone: '', token: '' };
   let otpCooldownInterval = null;
+  let forgotCooldownInterval = null;
 
   function showAuthError(message) {
     const errEl = document.getElementById('auth-error');
@@ -122,11 +124,15 @@
     const loginForm = document.getElementById('login-form');
     const otpStep = document.getElementById('auth-step-otp');
     const signupForm = document.getElementById('reg-step-2-form');
+    const forgotOtpStep = document.getElementById('auth-step-forgot-otp');
+    const forgotResetForm = document.getElementById('forgot-reset-form');
 
     if (phoneStep) phoneStep.classList.toggle('hidden', mode !== 'phone');
     if (loginForm) loginForm.classList.toggle('hidden', mode !== 'pin');
     if (otpStep) otpStep.classList.toggle('hidden', mode !== 'otp');
     if (signupForm) signupForm.classList.toggle('hidden', mode !== 'signup');
+    if (forgotOtpStep) forgotOtpStep.classList.toggle('hidden', mode !== 'forgot-otp');
+    if (forgotResetForm) forgotResetForm.classList.toggle('hidden', mode !== 'forgot-reset');
     showAuthError('');
 
     if (phone) {
@@ -155,6 +161,17 @@
       if (typeof detectAndroidDeviceAccount === 'function') detectAndroidDeviceAccount();
       if (signupForm) hydratePinOtpFields(signupForm);
       setTimeout(() => document.getElementById('reg-name')?.focus(), 50);
+    } else if (mode === 'forgot-otp') {
+      const disp = document.getElementById('forgot-otp-phone-display');
+      if (disp) disp.textContent = authActivePhone;
+      setTimeout(() => document.getElementById('forgot-send-otp-btn')?.focus(), 40);
+    } else if (mode === 'forgot-reset') {
+      const disp = document.getElementById('forgot-verified-phone-display');
+      if (disp) disp.textContent = forgotPhoneVerification.phone || authActivePhone;
+      if (forgotResetForm) hydratePinOtpFields(forgotResetForm);
+      setPinOtpValue('forgot-new-pin', '');
+      setPinOtpValue('forgot-confirm-pin', '');
+      setTimeout(() => focusIncompletePinOtp('forgot-new-pin'), 50);
     }
   }
 
@@ -372,14 +389,35 @@
     }
   }
 
+  function resetForgotOtpState(keepPanel = false) {
+    forgotPhoneVerification = { phone: '', token: '' };
+    if (!keepPanel) {
+      document.getElementById('forgot-otp-panel')?.classList.add('hidden');
+      setPinOtpValue('forgot-mobile-otp', '');
+    }
+    const sendBtn = document.getElementById('forgot-send-otp-btn');
+    if (sendBtn && !forgotCooldownInterval) {
+      sendBtn.disabled = false;
+      sendBtn.innerHTML = '<i class="fa-solid fa-paper-plane"></i><span>Generate Reset OTP</span>';
+      sendBtn.className = 'w-full py-3 rounded-xl bg-brand-blue hover:bg-brand-blueDark text-white font-bold text-xs uppercase tracking-wider transition flex items-center justify-center gap-2';
+    }
+  }
+
   window.resetAuthToPhone = function () {
     if (otpCooldownInterval) {
       clearInterval(otpCooldownInterval);
       otpCooldownInterval = null;
     }
+    if (forgotCooldownInterval) {
+      clearInterval(forgotCooldownInterval);
+      forgotCooldownInterval = null;
+    }
     resetRegOtpState(false);
+    resetForgotOtpState(false);
     setPinOtpValue('login-password', '');
     setPinOtpValue('reg-password', '');
+    setPinOtpValue('forgot-new-pin', '');
+    setPinOtpValue('forgot-confirm-pin', '');
     setAuthMode('phone');
   };
 
@@ -391,7 +429,12 @@
         clearInterval(otpCooldownInterval);
         otpCooldownInterval = null;
       }
+      if (forgotCooldownInterval) {
+        clearInterval(forgotCooldownInterval);
+        forgotCooldownInterval = null;
+      }
       resetRegOtpState(false);
+      resetForgotOtpState(false);
     }
     showAuthError('');
   };
@@ -539,6 +582,186 @@
     regPhoneVerification = { phone, token: res.verification_token };
     setAuthMode('signup', phone);
     showToast('Mobile number verified! Complete your sign-up details.', 'success');
+  };
+
+  window.startForgotPinFlow = function () {
+    const phone = normalizePhone(authActivePhone || document.getElementById('auth-phone')?.value || '');
+    if (!/^\d{10}$/.test(phone)) {
+      setAuthMode('phone');
+      showAuthError('Enter your 10-digit registered mobile number first.');
+      return;
+    }
+    resetForgotOtpState(false);
+    setAuthMode('forgot-otp', phone);
+  };
+
+  window.backToPinLogin = function () {
+    if (forgotCooldownInterval) {
+      clearInterval(forgotCooldownInterval);
+      forgotCooldownInterval = null;
+    }
+    resetForgotOtpState(false);
+    setAuthMode('pin', authActivePhone);
+  };
+
+  window.handleSendForgotOtp = async function () {
+    const phone = normalizePhone(authActivePhone || document.getElementById('auth-phone')?.value || '');
+    const sendBtn = document.getElementById('forgot-send-otp-btn');
+    const hintEl = document.getElementById('forgot-otp-hint');
+    const panelEl = document.getElementById('forgot-otp-panel');
+
+    if (!/^\d{10}$/.test(phone)) {
+      setAuthMode('phone');
+      showAuthError('Enter a valid 10-digit mobile number before requesting reset OTP.');
+      return;
+    }
+
+    showAuthError('');
+    if (sendBtn) {
+      sendBtn.disabled = true;
+      sendBtn.innerHTML = '<span>Generating Reset OTP...</span>';
+    }
+
+    const res = await Store.requestForgotPinOtp(phone);
+    if (!res || !res.ok) {
+      if (sendBtn) {
+        sendBtn.disabled = false;
+        sendBtn.innerHTML = '<i class="fa-solid fa-paper-plane"></i><span>Generate Reset OTP</span>';
+      }
+      showAuthError((res && res.error) || 'Could not generate reset OTP.');
+      return;
+    }
+
+    forgotPhoneVerification = { phone, token: '' };
+    if (panelEl) {
+      panelEl.classList.remove('hidden');
+      hydratePinOtpFields(panelEl);
+      setPinOtpValue('forgot-mobile-otp', '');
+      focusIncompletePinOtp('forgot-mobile-otp');
+    }
+    if (hintEl) {
+      if (res.test_otp) {
+        hintEl.textContent = `Test OTP: ${res.test_otp}`;
+        hintEl.className = 'text-xs font-black px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300';
+      } else {
+        hintEl.textContent = `OTP sent to +91 ${phone}`;
+        hintEl.className = 'text-[11px] font-semibold text-brand-blue';
+      }
+    }
+    showToast(
+      res.test_otp
+        ? `Reset PIN OTP for ${phone}: ${res.test_otp} (Test Mode)`
+        : `6-digit reset OTP sent to +91 ${phone}`,
+      'info'
+    );
+
+    if (forgotCooldownInterval) clearInterval(forgotCooldownInterval);
+    let secs = 30;
+    if (sendBtn) sendBtn.textContent = `Resend OTP (${secs}s)`;
+    forgotCooldownInterval = setInterval(() => {
+      secs -= 1;
+      if (!sendBtn) return;
+      if (secs <= 0) {
+        clearInterval(forgotCooldownInterval);
+        forgotCooldownInterval = null;
+        if (!forgotPhoneVerification.token) {
+          sendBtn.disabled = false;
+          sendBtn.innerHTML = '<i class="fa-solid fa-rotate-right"></i><span>Resend Reset OTP</span>';
+        }
+      } else if (!forgotPhoneVerification.token) {
+        sendBtn.textContent = `Resend OTP (${secs}s)`;
+      }
+    }, 1000);
+  };
+
+  window.handleVerifyForgotOtp = async function () {
+    const phone = normalizePhone(authActivePhone || document.getElementById('auth-phone')?.value || '');
+    const otp = (document.getElementById('forgot-mobile-otp')?.value || '').trim();
+    const verifyBtn = document.getElementById('forgot-verify-otp-btn');
+
+    if (!/^\d{6}$/.test(otp)) {
+      showAuthError('Please enter all 6 digits of your verification OTP.');
+      focusIncompletePinOtp('forgot-mobile-otp');
+      return;
+    }
+
+    if (verifyBtn) {
+      verifyBtn.disabled = true;
+      verifyBtn.textContent = 'Verifying...';
+    }
+    const res = await Store.verifyMobileOtp(phone, otp, 'forgot_pin');
+    if (verifyBtn) {
+      verifyBtn.disabled = false;
+      verifyBtn.innerHTML = '<span>Verify OTP &amp; Reset PIN</span><i class="fa-solid fa-arrow-right"></i>';
+    }
+    if (!res || !res.ok) {
+      showAuthError((res && res.error) || 'Invalid OTP. Please try again.');
+      setPinOtpValue('forgot-mobile-otp', '');
+      focusIncompletePinOtp('forgot-mobile-otp');
+      return;
+    }
+
+    showAuthError('');
+    if (forgotCooldownInterval) {
+      clearInterval(forgotCooldownInterval);
+      forgotCooldownInterval = null;
+    }
+    forgotPhoneVerification = { phone, token: res.verification_token };
+    setAuthMode('forgot-reset', phone);
+    showToast('Mobile number verified! Enter your new 6-digit PIN.', 'success');
+  };
+
+  window.handleResetForgottenPin = async function (e) {
+    e.preventDefault();
+    const phone = normalizePhone(forgotPhoneVerification.phone || authActivePhone || document.getElementById('auth-phone')?.value || '');
+    const newPin = (document.getElementById('forgot-new-pin')?.value || '').trim();
+    const confirmPin = (document.getElementById('forgot-confirm-pin')?.value || '').trim();
+    const saveBtn = document.getElementById('forgot-save-pin-btn');
+
+    if (!/^\d{10}$/.test(phone) || !forgotPhoneVerification.token) {
+      setAuthMode('forgot-otp', phone);
+      showAuthError('Please verify your mobile number with OTP first.');
+      return;
+    }
+    if (!/^\d{6}$/.test(newPin)) {
+      showAuthError('New PIN must be exactly 6 numeric digits.');
+      focusIncompletePinOtp('forgot-new-pin');
+      return;
+    }
+    if (newPin !== confirmPin) {
+      showAuthError('New PIN and Confirm PIN do not match.');
+      setPinOtpValue('forgot-confirm-pin', '');
+      focusIncompletePinOtp('forgot-confirm-pin');
+      return;
+    }
+
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.innerHTML = '<span>Updating PIN...</span>';
+    }
+    const res = await Store.resetPinWithOtp({
+      phone,
+      verificationToken: forgotPhoneVerification.token,
+      newPin
+    });
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      saveBtn.innerHTML = '<span>Reset PIN &amp; Sign In</span><i class="fa-solid fa-check-circle text-brand-greenLight"></i>';
+    }
+
+    if (!res || !res.ok) {
+      showAuthError((res && res.error) || 'Could not reset PIN.');
+      return;
+    }
+
+    state = res.state || Store.loadState();
+    resetForgotOtpState(false);
+    setPinOtpValue('forgot-new-pin', '');
+    setPinOtpValue('forgot-confirm-pin', '');
+    showAuthError('');
+    activeTab = getDefaultTabForRole(res.user.role);
+    showToast('Your 6-digit PIN has been reset and you are signed in!', 'success');
+    renderApp();
   };
 
   window.handleLogin = async function (e) {

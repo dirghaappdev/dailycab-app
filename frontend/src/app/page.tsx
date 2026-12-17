@@ -16,7 +16,7 @@ export default function AuthPage() {
   const [showSplash, setShowSplash] = useState(true);
   const [appConfig, setAppConfig] = useState<AppSplashConfig | null>(null);
   const [softDismissed, setSoftDismissed] = useState(false);
-  const [authStep, setAuthStep] = useState<'phone' | 'pin' | 'otp' | 'signup'>('phone');
+  const [authStep, setAuthStep] = useState<'phone' | 'pin' | 'otp' | 'signup' | 'forgot-otp' | 'forgot-reset'>('phone');
   const [authPhone, setAuthPhone] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -27,6 +27,8 @@ export default function AuthPage() {
   const [regEmail, setRegEmail] = useState('');
   const [regCity, setRegCity] = useState('');
   const [regPassword, setRegPassword] = useState('');
+  const [forgotNewPin, setForgotNewPin] = useState('');
+  const [forgotConfirmPin, setForgotConfirmPin] = useState('');
   const [deviceEmailDetected, setDeviceEmailDetected] = useState(false);
 
   // Mobile OTP verification state
@@ -133,12 +135,26 @@ export default function AuthPage() {
   const resetToPhone = () => {
     setAuthStep('phone');
     setPassword('');
+    setForgotNewPin('');
+    setForgotConfirmPin('');
     setOtpPanelOpen(false);
     setRegOtpCode('');
     setRegOtpHint('');
     setVerifiedToken('');
     setOtpCooldown(0);
     setError('');
+  };
+
+  const startForgotPinFlow = () => {
+    setOtpPanelOpen(false);
+    setRegOtpCode('');
+    setRegOtpHint('');
+    setVerifiedToken('');
+    setOtpCooldown(0);
+    setForgotNewPin('');
+    setForgotConfirmPin('');
+    setError('');
+    setAuthStep('forgot-otp');
   };
 
   const handlePhoneProceed = async (e: React.FormEvent) => {
@@ -185,7 +201,7 @@ export default function AuthPage() {
     }
   };
 
-  const handleSendOtp = async () => {
+  const handleSendOtp = async (purpose: 'signup' | 'forgot_pin' = 'signup') => {
     setError('');
     if (!/^\d{10}$/.test(authPhone)) {
       setError('Enter a valid 10-digit mobile number before generating OTP.');
@@ -194,7 +210,7 @@ export default function AuthPage() {
     }
     setOtpSending(true);
     try {
-      const res = await api.sendPhoneOtp(authPhone);
+      const res = await api.sendPhoneOtp(authPhone, purpose);
       setOtpPanelOpen(true);
       setRegOtpCode('');
       setVerifiedToken('');
@@ -207,7 +223,7 @@ export default function AuthPage() {
     }
   };
 
-  const handleVerifyOtp = async () => {
+  const handleVerifyOtp = async (nextStep: 'signup' | 'forgot-reset' = 'signup') => {
     setError('');
     if (!/^\d{6}$/.test(regOtpCode)) {
       setError('Please enter all 6 digits of your mobile OTP.');
@@ -219,10 +235,43 @@ export default function AuthPage() {
       setVerifiedToken(res.verification_token);
       setOtpPanelOpen(false);
       setOtpCooldown(0);
-      setAuthStep('signup');
+      setAuthStep(nextStep);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'OTP verification failed.');
       setRegOtpCode('');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleResetForgottenPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    if (!verifiedToken) {
+      setError('Please verify your 10-digit mobile number with OTP first.');
+      setAuthStep('forgot-otp');
+      return;
+    }
+    if (!/^\d{6}$/.test(forgotNewPin)) {
+      setError('New PIN must be exactly 6 numeric digits.');
+      return;
+    }
+    if (forgotNewPin !== forgotConfirmPin) {
+      setError('New PIN and Confirm PIN do not match.');
+      setForgotConfirmPin('');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await api.resetPinWithOtp({
+        phone: authPhone,
+        verification_token: verifiedToken,
+        new_pin: forgotNewPin,
+      });
+      setSession(res.access_token, res.user);
+      router.push('/dashboard');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to reset PIN.');
     } finally {
       setSubmitting(false);
     }
@@ -367,7 +416,12 @@ export default function AuthPage() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">6-Digit PIN</label>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <label className="block text-xs font-semibold text-slate-700">6-Digit PIN</label>
+                      <button type="button" onClick={startForgotPinFlow} className="text-xs font-bold text-brand-blue hover:underline">
+                        Forgot PIN?
+                      </button>
+                    </div>
                     <PinOtpInput value={password} onChange={setPassword} autoFocus ariaLabelPrefix="Login PIN digit" />
                     <p className="text-[11px] text-slate-500 mt-1.5">Account locks for 15 mins after 5 wrong PIN attempts.</p>
                   </div>
@@ -408,7 +462,7 @@ export default function AuthPage() {
                   <button
                     type="button"
                     disabled={otpSending || otpCooldown > 0}
-                    onClick={handleSendOtp}
+                    onClick={() => handleSendOtp('signup')}
                     className="w-full py-3 rounded-xl bg-brand-blue hover:bg-brand-blueDark text-white text-xs font-bold uppercase tracking-wider transition disabled:opacity-60"
                   >
                     {otpCooldown > 0 ? `Resend OTP (${otpCooldown}s)` : otpSending ? 'Generating OTP...' : otpPanelOpen ? 'Resend OTP' : 'Generate OTP'}
@@ -424,7 +478,7 @@ export default function AuthPage() {
                       <button
                         type="button"
                         disabled={submitting}
-                        onClick={handleVerifyOtp}
+                        onClick={() => handleVerifyOtp('signup')}
                         className="w-full py-2.5 rounded-xl bg-brand-green hover:bg-brand-greenDark text-brand-blueDeep hover:text-white text-xs font-black uppercase tracking-wider transition disabled:opacity-60"
                       >
                         {submitting ? 'Verifying...' : 'Verify & Proceed to Sign Up →'}
@@ -436,6 +490,113 @@ export default function AuthPage() {
                     <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">{error}</div>
                   )}
                 </div>
+              )}
+
+              {authStep === 'forgot-otp' && (
+                <div className="space-y-4">
+                  <div className="p-3 rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 text-xs font-bold text-brand-blueDeep">
+                      <span>+91 {authPhone}</span>
+                      <span className="px-2 py-0.5 rounded-full bg-blue-100 text-brand-blue text-[10px]">Forgot PIN</span>
+                    </div>
+                    <button type="button" onClick={resetToPhone} className="text-xs font-bold text-brand-blue hover:underline">
+                      Change
+                    </button>
+                  </div>
+
+                  <div>
+                    <h2 className="font-bold text-xl text-brand-blueDeep">Reset Forgotten PIN</h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Verify your registered mobile number with a 6-digit OTP to create a new PIN.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={otpSending || otpCooldown > 0}
+                    onClick={() => handleSendOtp('forgot_pin')}
+                    className="w-full py-3 rounded-xl bg-brand-blue hover:bg-brand-blueDark text-white text-xs font-bold uppercase tracking-wider transition disabled:opacity-60"
+                  >
+                    {otpCooldown > 0 ? `Resend OTP (${otpCooldown}s)` : otpSending ? 'Generating OTP...' : otpPanelOpen ? 'Resend Reset OTP' : 'Generate Reset OTP'}
+                  </button>
+
+                  {otpPanelOpen && (
+                    <div className="p-3.5 rounded-2xl bg-blue-50/80 border border-blue-200 space-y-3">
+                      <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
+                        <span className="font-bold text-brand-blueDeep">Enter 6-Digit OTP</span>
+                        {regOtpHint && <span className="font-semibold text-brand-blue">{regOtpHint}</span>}
+                      </div>
+                      <PinOtpInput value={regOtpCode} onChange={setRegOtpCode} compact autoFocus ariaLabelPrefix="Forgot PIN OTP digit" />
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => handleVerifyOtp('forgot-reset')}
+                        className="w-full py-2.5 rounded-xl bg-brand-green hover:bg-brand-greenDark text-brand-blueDeep hover:text-white text-xs font-black uppercase tracking-wider transition disabled:opacity-60"
+                      >
+                        {submitting ? 'Verifying...' : 'Verify OTP & Reset PIN →'}
+                      </button>
+                    </div>
+                  )}
+
+                  {error && (
+                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">{error}</div>
+                  )}
+
+                  <div className="text-center pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError('');
+                        setOtpPanelOpen(false);
+                        setAuthStep('pin');
+                      }}
+                      className="text-xs font-bold text-brand-blue hover:underline"
+                    >
+                      ← Back to 6-Digit PIN Sign In
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {authStep === 'forgot-reset' && (
+                <form onSubmit={handleResetForgottenPin} className="space-y-4">
+                  <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 text-xs font-bold text-emerald-900">
+                      <span>+91 {authPhone}</span>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px]">OTP Verified ✓</span>
+                    </div>
+                    <button type="button" onClick={resetToPhone} className="text-xs font-bold text-brand-blue hover:underline">
+                      Change
+                    </button>
+                  </div>
+
+                  <div>
+                    <h2 className="font-bold text-xl text-brand-blueDeep">Create New 6-Digit PIN</h2>
+                    <p className="text-xs text-slate-500 mt-0.5">Set a new 6-digit numeric PIN for future logins.</p>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">New 6-Digit PIN</label>
+                    <PinOtpInput value={forgotNewPin} onChange={setForgotNewPin} autoFocus ariaLabelPrefix="New PIN digit" />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">Confirm New 6-Digit PIN</label>
+                    <PinOtpInput value={forgotConfirmPin} onChange={setForgotConfirmPin} ariaLabelPrefix="Confirm PIN digit" />
+                  </div>
+
+                  {error && (
+                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">{error}</div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="w-full py-3.5 rounded-xl btn-bio-electric font-bold text-sm uppercase tracking-wider disabled:opacity-60"
+                  >
+                    {submitting ? 'Updating PIN...' : 'Reset PIN & Sign In ✓'}
+                  </button>
+                </form>
               )}
 
               {authStep === 'signup' && (

@@ -32,6 +32,7 @@ CREATE INDEX IF NOT EXISTS idx_dc_users_role ON public.users (role);
 
 CREATE TABLE IF NOT EXISTS public.phone_otps (
   phone TEXT PRIMARY KEY,
+  purpose TEXT NOT NULL DEFAULT 'signup',
   otp_hash TEXT NOT NULL,
   expires_at TIMESTAMPTZ NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0,
@@ -40,6 +41,9 @@ CREATE TABLE IF NOT EXISTS public.phone_otps (
   last_sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.phone_otps
+  ADD COLUMN IF NOT EXISTS purpose TEXT NOT NULL DEFAULT 'signup';
 
 CREATE TABLE IF NOT EXISTS public.rides (
   id TEXT PRIMARY KEY,
@@ -375,8 +379,14 @@ $$;
 REVOKE ALL ON FUNCTION public.dailycab_check_phone(TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.dailycab_check_phone(TEXT) TO anon, authenticated, service_role;
 
--- 4. Mobile Number OTP Request & Verification RPCs (for Create Account)
-CREATE OR REPLACE FUNCTION public.dailycab_request_phone_otp(p_phone TEXT)
+-- 4. Mobile Number OTP Request, Verification & Forgot PIN Reset RPCs
+DROP FUNCTION IF EXISTS public.dailycab_request_phone_otp(TEXT);
+DROP FUNCTION IF EXISTS public.dailycab_request_phone_otp(TEXT, TEXT);
+
+CREATE OR REPLACE FUNCTION public.dailycab_request_phone_otp(
+  p_phone TEXT,
+  p_purpose TEXT DEFAULT 'signup'
+)
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -384,17 +394,26 @@ SET search_path = public, extensions
 AS $$
 DECLARE
   v_phone TEXT;
+  v_purpose TEXT;
   v_existing public.phone_otps;
   v_otp TEXT;
   v_wait INTEGER;
 BEGIN
   v_phone := public._dc_normalize_phone(p_phone);
+  v_purpose := CASE WHEN lower(trim(COALESCE(p_purpose, 'signup'))) = 'forgot_pin' THEN 'forgot_pin' ELSE 'signup' END;
+
   IF v_phone !~ '^\d{10}$' THEN
     RETURN jsonb_build_object('ok', false, 'error', 'Mobile number must be exactly 10 digits.');
   END IF;
 
-  IF EXISTS (SELECT 1 FROM public.users WHERE phone = v_phone) THEN
-    RETURN jsonb_build_object('ok', false, 'error', 'This mobile number is already registered. Please sign in.');
+  IF v_purpose = 'forgot_pin' THEN
+    IF NOT EXISTS (SELECT 1 FROM public.users WHERE phone = v_phone AND is_active = TRUE) THEN
+      RETURN jsonb_build_object('ok', false, 'error', 'No active account found for this mobile number.');
+    END IF;
+  ELSE
+    IF EXISTS (SELECT 1 FROM public.users WHERE phone = v_phone) THEN
+      RETURN jsonb_build_object('ok', false, 'error', 'This mobile number is already registered. Please sign in.');
+    END IF;
   END IF;
 
   SELECT * INTO v_existing FROM public.phone_otps WHERE phone = v_phone;
@@ -405,9 +424,10 @@ BEGIN
 
   v_otp := lpad((floor(random() * 1000000))::INTEGER::TEXT, 6, '0');
 
-  INSERT INTO public.phone_otps (phone, otp_hash, expires_at, attempts, verified, verification_token, last_sent_at)
-  VALUES (v_phone, crypt(v_otp, gen_salt('bf')), NOW() + INTERVAL '5 minutes', 0, FALSE, NULL, NOW())
+  INSERT INTO public.phone_otps (phone, purpose, otp_hash, expires_at, attempts, verified, verification_token, last_sent_at)
+  VALUES (v_phone, v_purpose, crypt(v_otp, gen_salt('bf')), NOW() + INTERVAL '5 minutes', 0, FALSE, NULL, NOW())
   ON CONFLICT (phone) DO UPDATE SET
+    purpose = EXCLUDED.purpose,
     otp_hash = EXCLUDED.otp_hash,
     expires_at = EXCLUDED.expires_at,
     attempts = 0,
@@ -417,12 +437,24 @@ BEGIN
 
   -- NOTE: When using the `send-otp` Edge Function with a live SMS provider (MSG91/Fast2SMS/Twilio),
   -- the Edge Function sends `test_otp` by SMS and removes it before replying to the browser.
-  RETURN jsonb_build_object('ok', true, 'phone', v_phone, 'expires_in', 300, 'test_otp', v_otp);
+  RETURN jsonb_build_object('ok', true, 'phone', v_phone, 'purpose', v_purpose, 'expires_in', 300, 'test_otp', v_otp);
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.dailycab_request_phone_otp(TEXT) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.dailycab_request_phone_otp(TEXT) TO service_role;
+REVOKE ALL ON FUNCTION public.dailycab_request_phone_otp(TEXT, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.dailycab_request_phone_otp(TEXT, TEXT) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.dailycab_request_forgot_pin_otp(p_phone TEXT)
+RETURNS JSONB
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+  SELECT public.dailycab_request_phone_otp(p_phone, 'forgot_pin');
+$$;
+
+REVOKE ALL ON FUNCTION public.dailycab_request_forgot_pin_otp(TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.dailycab_request_forgot_pin_otp(TEXT) TO anon, authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.dailycab_verify_phone_otp(p_phone TEXT, p_otp TEXT)
 RETURNS JSONB
@@ -471,6 +503,58 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'phone', v_phone, 'verification_token', v_token);
 END;
 $$;
+
+CREATE OR REPLACE FUNCTION public.dailycab_reset_pin_with_otp(
+  p_phone TEXT,
+  p_verification_token TEXT,
+  p_new_pin TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v_phone TEXT;
+  v_otp public.phone_otps;
+  v_user public.users;
+BEGIN
+  v_phone := public._dc_normalize_phone(p_phone);
+  IF v_phone !~ '^\d{10}$' THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Mobile number must be exactly 10 digits.');
+  END IF;
+  IF COALESCE(p_new_pin, '') !~ '^\d{6}$' THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'New PIN must be exactly 6 numeric digits.');
+  END IF;
+
+  SELECT * INTO v_otp FROM public.phone_otps WHERE phone = v_phone;
+  IF NOT FOUND
+     OR NOT v_otp.verified
+     OR v_otp.purpose IS DISTINCT FROM 'forgot_pin'
+     OR v_otp.verification_token IS DISTINCT FROM p_verification_token
+     OR v_otp.expires_at < (NOW() - INTERVAL '15 minutes') THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Please verify your 10-digit mobile number with Forgot PIN OTP first.');
+  END IF;
+
+  UPDATE public.users
+  SET password_hash = crypt(p_new_pin, gen_salt('bf')),
+      failed_login_attempts = 0,
+      locked_until = NULL
+  WHERE phone = v_phone AND is_active = TRUE
+  RETURNING * INTO v_user;
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'No active account found for this mobile number.');
+  END IF;
+
+  DELETE FROM public.phone_otps WHERE phone = v_phone;
+
+  RETURN jsonb_build_object('ok', true, 'user', public._dc_user_json(v_user));
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.dailycab_reset_pin_with_otp(TEXT, TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.dailycab_reset_pin_with_otp(TEXT, TEXT, TEXT) TO anon, authenticated, service_role;
 
 -- 5. Passenger-Only Registration + Unified 6-Digit PIN Login (5-Attempt Lockout)
 CREATE OR REPLACE FUNCTION public.dailycab_register(
