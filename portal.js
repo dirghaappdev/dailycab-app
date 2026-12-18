@@ -5555,7 +5555,7 @@
                       ` : ''}
                     </div>
                     <span class="text-[11px] font-bold text-brand-blue inline-flex items-center gap-1">
-                      <span>View &amp; Open</span>
+                      <span>${escapeHtml(meta.ctaLabel)}</span>
                       <i class="fa-solid fa-chevron-right text-[10px]"></i>
                     </span>
                   </div>
@@ -5639,12 +5639,6 @@
     navigateTo(targetTab);
   };
 
-  window.copyNotificationPromoCode = async function (code) {
-    if (!code) return;
-    const ok = await copyTextToClipboard(String(code));
-    showToast(ok ? `Promo code ${code} copied.` : 'Could not copy code automatically.', ok ? 'success' : 'error');
-  };
-
   window.handleNotificationClick = async function (notificationId) {
     const user = getCurrentUser();
     if (!user) return;
@@ -5652,80 +5646,10 @@
     const n = list.find(item => item.id === notificationId);
     if (!n) return;
 
-    const wasUnread = !n.isRead;
-    const meta = getNotificationTargetMeta(user, n);
-    const isOffer = isOfferNotification(n);
-    const isParcel = String(n.eventType || '').toLowerCase().includes('parcel');
-    const promoCode = n?.data?.promoCode || (isOffer ? n.referenceId : '');
-    const timeLabel = formatNotificationTimestamp(n.createdAt);
-
-    // Show details modal immediately and persist read state
-    const modalRoot = document.getElementById('modal-root');
-    const modalCard = document.getElementById('modal-card');
-    if (modalRoot && modalCard) {
-      modalRoot.classList.remove('hidden');
-      modalRoot.classList.add('flex');
-      modalCard.innerHTML = `
-        <div class="space-y-4">
-          <div class="flex items-start justify-between gap-2">
-            <div class="flex items-center gap-3 min-w-0">
-              <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                isOffer
-                  ? 'bg-brand-green text-brand-blueDeep'
-                  : isParcel
-                    ? 'bg-emerald-100 text-emerald-800'
-                    : 'bg-blue-100 text-brand-blue'
-              }">
-                <i class="fa-solid ${isOffer ? 'fa-gift' : isParcel ? 'fa-box-open' : 'fa-car-side'}"></i>
-              </div>
-              <div class="min-w-0">
-                <div class="flex items-center gap-2 flex-wrap">
-                  <span class="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold inline-flex items-center gap-1">
-                    <i class="fa-solid fa-check-double text-[9px]"></i>${wasUnread ? 'Marked Read' : 'Read'}
-                  </span>
-                  ${isOffer ? '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black uppercase">Offer</span>' : ''}
-                  ${timeLabel ? `<span class="text-[11px] text-slate-400">${escapeHtml(timeLabel)}</span>` : ''}
-                </div>
-                <h3 class="font-display font-bold text-lg text-brand-blueDeep mt-1">${escapeHtml(n.title)}</h3>
-              </div>
-            </div>
-            <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-blue-50 text-brand-blueDeep flex items-center justify-center shrink-0">
-              <i class="fa-solid fa-xmark"></i>
-            </button>
-          </div>
-
-          <div class="rounded-2xl p-4 bg-slate-50 border border-blue-100 text-sm text-slate-700 leading-relaxed whitespace-pre-line">${escapeHtml(n.body)}</div>
-
-          ${promoCode ? `
-            <div class="rounded-2xl p-3.5 bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-3">
-              <div>
-                <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-800">Promo Code</div>
-                <div class="font-mono font-black text-base text-emerald-950">${escapeHtml(promoCode)}</div>
-              </div>
-              <button type="button" onclick="copyNotificationPromoCode('${escapeHtml(promoCode)}')"
-                class="px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-100 border border-emerald-300 text-xs font-bold text-emerald-800 transition">
-                <i class="fa-regular fa-copy mr-1"></i>Copy
-              </button>
-            </div>
-          ` : ''}
-
-          <div class="flex items-center gap-2.5 pt-1">
-            <button type="button" onclick="closeModal()" class="px-4 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-xs font-bold text-brand-blue transition">
-              Close
-            </button>
-            <button type="button" onclick="openNotificationTargetScreen('${escapeHtml(n.id)}')"
-              class="flex-1 py-2.5 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider inline-flex items-center justify-center gap-1.5">
-              <span>${escapeHtml(meta.ctaLabel)}</span>
-              <i class="fa-solid fa-arrow-right text-[11px]"></i>
-            </button>
-          </div>
-        </div>
-      `;
-    }
-
-    if (wasUnread) {
+    if (!n.isRead) {
       await markNotificationReadLocallyAndPersist(user, n.id);
     }
+    openNotificationTargetScreen(n.id);
   };
 
   window.handleMarkAllNotificationsRead = async function () {
