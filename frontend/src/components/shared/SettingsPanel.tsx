@@ -19,10 +19,69 @@ export default function SettingsPanel() {
   const [currentPin, setCurrentPin] = useState('');
   const [newPin, setNewPin] = useState('');
   const [pinMsg, setPinMsg] = useState('');
-  const [activeModal, setActiveModal] = useState<'none' | 'profile' | 'account'>('none');
+  const [activeModal, setActiveModal] = useState<'none' | 'profile' | 'account' | 'share'>('none');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [sharePhone, setSharePhone] = useState('');
+  const [selectedContactLabel, setSelectedContactLabel] = useState('');
+  const [shareNotice, setShareNotice] = useState('');
 
   if (!user || !token) return null;
+
+  const shareText =
+    'Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab: https://dailycab.co.in';
+
+  const normalizeSharePhone = (val: string) => {
+    const digits = val.replace(/\D/g, '');
+    if (digits.length > 10 && digits.startsWith('91')) return digits.slice(-10);
+    if (digits.length === 11 && digits.startsWith('0')) return digits.slice(1);
+    return digits;
+  };
+
+  const handlePickContact = async () => {
+    setShareNotice('');
+    try {
+      const nav = navigator as Navigator & {
+        contacts?: { select: (props: string[], opts?: { multiple?: boolean }) => Promise<Array<{ name?: string[]; tel?: string[] }>> };
+      };
+      if (nav.contacts && typeof nav.contacts.select === 'function') {
+        const contacts = await nav.contacts.select(['name', 'tel'], { multiple: false });
+        if (contacts.length > 0) {
+          const tel = normalizeSharePhone(contacts[0].tel?.[0] || '');
+          const cname = contacts[0].name?.[0] || '';
+          if (tel) setSharePhone(tel);
+          setSelectedContactLabel([cname, tel].filter(Boolean).join(' • '));
+          return;
+        }
+        return;
+      }
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === 'AbortError') return;
+    }
+    setShareNotice('Direct Contacts picker is available on supported mobile devices. Use System Share, WhatsApp, or type a 10-digit mobile number.');
+  };
+
+  const handleSystemShare = async () => {
+    setShareNotice('');
+    try {
+      if (typeof navigator.share === 'function') {
+        await navigator.share({
+          title: 'DailyCab — Shrirampur ⇄ Pune Daily Cab & Parcel App',
+          text: shareText,
+          url: 'https://dailycab.co.in',
+        });
+        setShareNotice('Thanks for sharing DailyCab!');
+        return;
+      }
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === 'AbortError') return;
+    }
+    try {
+      await navigator.clipboard.writeText(shareText);
+      setShareNotice('App invite copied! Paste it to share with your contact.');
+    } catch {
+      setShareNotice('Use WhatsApp or SMS below to share with a contact.');
+    }
+  };
 
   const handleChangePin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -95,11 +154,22 @@ export default function SettingsPanel() {
         <button
           type="button"
           onClick={() => { setPinMsg(''); setConfirmDelete(false); setActiveModal('account'); }}
-          className="w-full py-3.5 last:pb-1 flex items-center justify-between text-left hover:text-brand-blue transition"
+          className="w-full py-3.5 flex items-center justify-between text-left hover:text-brand-blue transition"
         >
           <span>
             <span className="block font-bold text-brand-blueDeep">Account</span>
             <span className="block text-xs text-slate-500">Change PIN, Logout, Delete Account</span>
+          </span>
+          <span className="text-slate-400">→</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => { setShareNotice(''); setActiveModal('share'); }}
+          className="w-full py-3.5 last:pb-1 flex items-center justify-between text-left hover:text-brand-blue transition"
+        >
+          <span>
+            <span className="block font-bold text-brand-blueDeep">Share App</span>
+            <span className="block text-xs text-slate-500">Share DailyCab with a contact via Contacts, WhatsApp, or SMS</span>
           </span>
           <span className="text-slate-400">→</span>
         </button>
@@ -238,6 +308,59 @@ export default function SettingsPanel() {
                 <strong>Super Admin Protection:</strong> The primary Super Admin account cannot be self-deleted.
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {activeModal === 'share' && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setActiveModal('none')}>
+          <div className="w-full max-w-lg futuristic-card rounded-3xl p-6 space-y-4 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+            <div className="flex items-start justify-between">
+              <div>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-brand-blue">Invite Friends &amp; Family</span>
+                <h3 className="text-xl font-bold text-brand-blueDeep">Share DailyCab App</h3>
+              </div>
+              <button type="button" onClick={() => setActiveModal('none')} className="w-8 h-8 rounded-full bg-blue-50 text-brand-blueDeep font-bold">✕</button>
+            </div>
+            <div className="rounded-2xl p-4 bg-blue-50/70 border border-blue-200 text-xs text-slate-600">{shareText}</div>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-semibold text-slate-700">Share with a Contact (Optional Mobile)</label>
+                <button type="button" onClick={handlePickContact} className="px-2.5 py-1 rounded-lg bg-blue-50 text-brand-blue text-[11px] font-bold">
+                  Pick from Contacts
+                </button>
+              </div>
+              <input
+                type="tel"
+                value={sharePhone}
+                onChange={e => setSharePhone(e.target.value.replace(/[^0-9+\s-]/g, ''))}
+                placeholder="Enter 10-digit number or pick contact"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm"
+              />
+              {selectedContactLabel && <div className="text-[11px] font-semibold text-emerald-700">Selected: {selectedContactLabel}</div>}
+              {shareNotice && <div className="text-xs font-semibold text-brand-blue">{shareNotice}</div>}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button type="button" onClick={handleSystemShare} className="sm:col-span-2 w-full py-2.5 rounded-xl bg-brand-blue text-white font-bold text-xs uppercase tracking-wider">
+                Share via Contacts / System Sheet
+              </button>
+              <a
+                href={normalizeSharePhone(sharePhone).length === 10
+                  ? `https://wa.me/91${normalizeSharePhone(sharePhone)}?text=${encodeURIComponent(shareText)}`
+                  : `https://wa.me/?text=${encodeURIComponent(shareText)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-bold text-xs uppercase tracking-wider text-center"
+              >
+                WhatsApp
+              </a>
+              <a
+                href={`sms:${normalizeSharePhone(sharePhone).length === 10 ? '+91' + normalizeSharePhone(sharePhone) : ''}?body=${encodeURIComponent(shareText)}`}
+                className="w-full py-2.5 rounded-xl bg-blue-50 border border-blue-200 text-brand-blueDeep font-bold text-xs uppercase tracking-wider text-center"
+              >
+                SMS / Messages
+              </a>
+            </div>
           </div>
         </div>
       )}
