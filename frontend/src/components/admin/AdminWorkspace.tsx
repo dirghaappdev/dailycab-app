@@ -258,7 +258,9 @@ export default function AdminWorkspace({ activeTab }: Props) {
       partial.update_message !== undefined ||
       partial.android_store_url !== undefined ||
       partial.ios_store_url !== undefined ||
-      partial.update_url !== undefined
+      partial.update_url !== undefined ||
+      partial.share_app_title !== undefined ||
+      partial.share_app_message !== undefined
     )) {
       payload.soft_update_enabled = partial.soft_update_enabled;
       payload.soft_update_version_code = partial.soft_update_version_code;
@@ -272,6 +274,8 @@ export default function AdminWorkspace({ activeTab }: Props) {
       payload.android_store_url = partial.android_store_url;
       payload.ios_store_url = partial.ios_store_url;
       payload.update_url = partial.update_url;
+      payload.share_app_title = partial.share_app_title;
+      payload.share_app_message = partial.share_app_message;
     }
     await api.updateRules(token, payload);
     setToast(toastMsg);

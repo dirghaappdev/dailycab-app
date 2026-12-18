@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { REJECTION_REASONS } from '@/lib/rejectionReasons';
 import type { BackendConfig, ParcelWeightRule } from '@/types';
 
-type RulesSubTab = 'booking' | 'parcel' | 'rejections' | 'rates' | 'points' | 'version';
+type RulesSubTab = 'booking' | 'parcel' | 'rejections' | 'rates' | 'points' | 'version' | 'share';
 
 interface Props {
   config: BackendConfig;
@@ -252,6 +252,12 @@ export default function AdminRulesSection({ config, isSuperAdmin, onSaveConfig }
   const [iosStoreUrl, setIosStoreUrl] = useState(
     config.ios_store_url || 'https://apps.apple.com/app/dailycab'
   );
+  const [shareAppTitle, setShareAppTitle] = useState(
+    config.share_app_title || 'DailyCab — Daily Cab & Parcel App'
+  );
+  const [shareAppMessage, setShareAppMessage] = useState(
+    config.share_app_message || 'Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab: https://dailycab.co.in'
+  );
 
   const reasons = config.rejection_reasons && config.rejection_reasons.length > 0 ? config.rejection_reasons : [...REJECTION_REASONS];
   const routePoints = config.route_points || {};
@@ -273,6 +279,12 @@ export default function AdminRulesSection({ config, isSuperAdmin, onSaveConfig }
       label: 'App Version',
       desc: 'Soft update & force update version codes',
       badge: versionBadge,
+    });
+    menuRows.push({
+      id: 'share',
+      label: 'Share App Content',
+      desc: 'Message auto-populated when users share app with contacts',
+      badge: 'Super Admin',
     });
   }
 
@@ -603,6 +615,36 @@ export default function AdminRulesSection({ config, isSuperAdmin, onSaveConfig }
           </div>
           <button type="submit" className="px-6 py-3 rounded-xl btn-bio-electric text-xs font-bold uppercase">
             Save Version Policy
+          </button>
+        </form>
+      )}
+
+      {subTab === 'share' && isSuperAdmin && (
+        <form onSubmit={(e) => {
+          e.preventDefault();
+          const cleanedMsg = shareAppMessage.trim();
+          if (!cleanedMsg) return;
+          onSaveConfig({
+            share_app_title: shareAppTitle.trim() || 'DailyCab — Daily Cab & Parcel App',
+            share_app_message: cleanedMsg,
+          }, 'Share app content updated for all users!');
+        }} className="futuristic-card rounded-3xl p-5 space-y-4 max-w-3xl">
+          <div>
+            <div className="text-sm font-bold text-brand-blueDeep">Share App Intent Content (Super Admin Only)</div>
+            <div className="text-[11px] text-slate-600">This message is auto-populated when any user taps Settings &rarr; Share App to share with a contact.</div>
+          </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-700 mb-1">Share Sheet Title</label>
+            <input type="text" required value={shareAppTitle} onChange={(e) => setShareAppTitle(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+          </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-700 mb-1">Auto-Populated Invite Message *</label>
+            <textarea rows={4} required value={shareAppMessage} onChange={(e) => setShareAppMessage(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+          </div>
+          <button type="submit" className="px-6 py-3 rounded-xl btn-bio-electric text-xs font-bold uppercase">
+            Save Share Content
           </button>
         </form>
       )}

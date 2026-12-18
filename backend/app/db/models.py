@@ -192,6 +192,16 @@ class BackendConfig(Base):
         nullable=False,
         default="https://play.google.com/store/apps/details?id=in.co.dailycab",
     )
+    share_app_title = Column(
+        String(160),
+        nullable=False,
+        default="DailyCab — Daily Cab & Parcel App",
+    )
+    share_app_message = Column(
+        Text,
+        nullable=False,
+        default="Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab: https://dailycab.co.in",
+    )
     app_version = Column(String(32), nullable=False, default="2.0.0")
     updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
 

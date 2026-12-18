@@ -72,6 +72,11 @@ def get_app_splash_config(
         ios_store_url=ios_url,
         store_url=store_url,
         update_url=store_url,
+        share_app_title=(cfg.share_app_title or "DailyCab — Daily Cab & Parcel App").strip(),
+        share_app_message=(
+            cfg.share_app_message
+            or "Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab: https://dailycab.co.in"
+        ).strip(),
         rejection_reasons=cfg.rejection_reasons or DEFAULT_REJECTION_REASONS,
         booking_rules=cfg.booking_rules or [],
         parcel_rules=cfg.parcel_rules or [],
@@ -126,11 +131,13 @@ def update_backend_rules(
             payload.android_store_url,
             payload.ios_store_url,
             payload.update_url,
+            payload.share_app_title,
+            payload.share_app_message,
         )
     )
     if version_fields_sent:
         if current_user.role != "superadmin":
-            raise HTTPException(status_code=403, detail="Only Super Admin can configure app version codes & update policy.")
+            raise HTTPException(status_code=403, detail="Only Super Admin can configure app version codes, update policy, or share content.")
         if payload.soft_update_enabled is not None:
             cfg.soft_update_enabled = bool(payload.soft_update_enabled)
         if payload.soft_update_version_code is not None:
@@ -160,6 +167,13 @@ def update_backend_rules(
             cfg.ios_store_url = payload.ios_store_url.strip()
         if payload.update_url is not None:
             cfg.update_url = payload.update_url.strip()
+        if payload.share_app_title is not None:
+            cfg.share_app_title = payload.share_app_title.strip() or "DailyCab — Daily Cab & Parcel App"
+        if payload.share_app_message is not None:
+            cleaned_share = payload.share_app_message.strip()
+            if not cleaned_share:
+                raise HTTPException(status_code=400, detail="Share app message cannot be empty.")
+            cfg.share_app_message = cleaned_share
 
     db.commit()
     db.refresh(cfg)

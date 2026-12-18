@@ -147,6 +147,8 @@ CREATE TABLE IF NOT EXISTS public.backend_config (
   android_store_url TEXT NOT NULL DEFAULT 'https://play.google.com/store/apps/details?id=in.co.dailycab',
   ios_store_url TEXT NOT NULL DEFAULT 'https://apps.apple.com/app/dailycab',
   update_url TEXT NOT NULL DEFAULT 'https://play.google.com/store/apps/details?id=in.co.dailycab',
+  share_app_title TEXT NOT NULL DEFAULT 'DailyCab — Daily Cab & Parcel App',
+  share_app_message TEXT NOT NULL DEFAULT 'Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab: https://dailycab.co.in',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -163,7 +165,9 @@ ALTER TABLE public.backend_config
   ADD COLUMN IF NOT EXISTS update_message TEXT NOT NULL DEFAULT 'You need to update the DailyCab application to the latest version.',
   ADD COLUMN IF NOT EXISTS android_store_url TEXT NOT NULL DEFAULT 'https://play.google.com/store/apps/details?id=in.co.dailycab',
   ADD COLUMN IF NOT EXISTS ios_store_url TEXT NOT NULL DEFAULT 'https://apps.apple.com/app/dailycab',
-  ADD COLUMN IF NOT EXISTS update_url TEXT NOT NULL DEFAULT 'https://play.google.com/store/apps/details?id=in.co.dailycab';
+  ADD COLUMN IF NOT EXISTS update_url TEXT NOT NULL DEFAULT 'https://play.google.com/store/apps/details?id=in.co.dailycab',
+  ADD COLUMN IF NOT EXISTS share_app_title TEXT NOT NULL DEFAULT 'DailyCab — Daily Cab & Parcel App',
+  ADD COLUMN IF NOT EXISTS share_app_message TEXT NOT NULL DEFAULT 'Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab: https://dailycab.co.in';
 
 CREATE TABLE IF NOT EXISTS public.route_points (
   id TEXT PRIMARY KEY,
@@ -998,6 +1002,8 @@ DECLARE
   v_soft_msg TEXT;
   v_force_msg TEXT;
   v_effective_msg TEXT;
+  v_share_title TEXT;
+  v_share_msg TEXT;
 BEGIN
   SELECT * INTO v_cfg FROM public.backend_config WHERE id = 1 LIMIT 1;
 
@@ -1012,6 +1018,8 @@ BEGIN
 
   v_soft_msg := COALESCE(NULLIF(TRIM(v_cfg.soft_update_message), ''), NULLIF(TRIM(v_cfg.update_message), ''), 'A new update of DailyCab is available. Tap OK to continue.');
   v_force_msg := COALESCE(NULLIF(TRIM(v_cfg.force_update_message), ''), NULLIF(TRIM(v_cfg.update_message), ''), 'Please update the DailyCab application from the store to continue.');
+  v_share_title := COALESCE(NULLIF(TRIM(v_cfg.share_app_title), ''), 'DailyCab — Daily Cab & Parcel App');
+  v_share_msg := COALESCE(NULLIF(TRIM(v_cfg.share_app_message), ''), 'Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab: https://dailycab.co.in');
 
   -- Version checks apply only to native Android (APK) and iOS (IPA) apps, never web
   IF v_plat IN ('android', 'ios') AND p_client_version_code IS NOT NULL THEN
@@ -1047,6 +1055,8 @@ BEGIN
     'ios_store_url', v_ios_url,
     'store_url', v_store_url,
     'update_url', v_store_url,
+    'share_app_title', v_share_title,
+    'share_app_message', v_share_msg,
     'booking_rules', COALESCE(v_cfg.booking_rules, '[]'::jsonb),
     'parcel_rules', COALESCE(v_cfg.parcel_rules, '[]'::jsonb),
     'parcel_weights', COALESCE(v_cfg.parcel_weights, '[]'::jsonb),

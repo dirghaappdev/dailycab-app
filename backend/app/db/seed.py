@@ -77,6 +77,8 @@ def seed_database(db: Session) -> None:
                 android_store_url="https://play.google.com/store/apps/details?id=in.co.dailycab",
                 ios_store_url="https://apps.apple.com/app/dailycab",
                 update_url="https://play.google.com/store/apps/details?id=in.co.dailycab",
+                share_app_title="DailyCab — Daily Cab & Parcel App",
+                share_app_message="Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab: https://dailycab.co.in",
                 app_version=settings.APP_VERSION,
             )
         )

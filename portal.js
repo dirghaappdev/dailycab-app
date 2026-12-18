@@ -3459,8 +3459,27 @@
     if (softEnabled && forceEnabled && forceCode > softCode) {
       showToast(`Saved! Note: Force Code (${forceCode}) overrides Soft Code (${softCode}) because checks use <= threshold.`, 'info');
     } else {
-      showToast('App version & Soft/Force update settings saved!', 'success');
+    showToast('App version & Soft/Force update settings saved!', 'success');
     }
+    saveAndRender();
+  };
+
+  window.saveShareAppConfig = function (e) {
+    e.preventDefault();
+    const currentUser = getCurrentUser();
+    if (!currentUser || currentUser.role !== 'superadmin') {
+      showToast('Only Super Admin can change share app content.', 'error');
+      return;
+    }
+    const title = (document.getElementById('cfg-share-title')?.value || '').trim();
+    const message = (document.getElementById('cfg-share-message')?.value || '').trim();
+    if (!message) {
+      showToast('Invite message is required.', 'error');
+      return;
+    }
+    state.backendConfig.shareAppTitle = title || 'DailyCab — Daily Cab & Parcel App';
+    state.backendConfig.shareAppMessage = message;
+    showToast('Share app content updated for all users!', 'success');
     saveAndRender();
   };
 
@@ -3544,6 +3563,14 @@
         badge: versionBadge,
         icon: 'fa-code-branch',
         iconBox: 'bg-indigo-50 text-indigo-700'
+      });
+      menuRows.push({
+        id: 'share',
+        label: 'Share App Content',
+        desc: 'Message auto-populated when users share app with contacts',
+        badge: 'Super Admin',
+        icon: 'fa-share-nodes',
+        iconBox: 'bg-sky-50 text-brand-blue'
       });
     }
 
@@ -3867,6 +3894,35 @@
 
           <button type="submit" class="px-6 py-3 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider">
             <i class="fa-solid fa-cloud-arrow-up mr-1.5 text-brand-greenLight"></i> Save Version Policy
+          </button>
+        </form>
+      `;
+    } else if (adminRulesTab === 'share' && isSuperAdmin) {
+      const currentShare = getShareAppPayload();
+      bodyHtml = `
+        <form onsubmit="saveShareAppConfig(event)" class="futuristic-card rounded-3xl p-6 space-y-5">
+          <div>
+            <h2 class="font-display font-bold text-base text-brand-blueDeep">Share App Intent Content (Super Admin Only)</h2>
+            <p class="text-xs text-slate-600 mt-0.5">This message is auto-populated when any user taps <strong>Settings &rarr; Share App</strong> to share with a contact.</p>
+          </div>
+
+          <div class="space-y-4">
+            <div>
+              <label for="cfg-share-title" class="block text-xs font-semibold text-slate-700 mb-1">Share Sheet Title</label>
+              <input id="cfg-share-title" type="text" required value="${escapeHtml(currentShare.title)}" placeholder="DailyCab — Daily Cab & Parcel App"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">
+            </div>
+
+            <div>
+              <label for="cfg-share-message" class="block text-xs font-semibold text-slate-700 mb-1">Auto-Populated Invite Message *</label>
+              <textarea id="cfg-share-message" rows="4" required placeholder="Book daily shared cabs & fast parcel delivery..."
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">${escapeHtml(currentShare.text)}</textarea>
+              <p class="text-[11px] text-slate-500 mt-1">Include your website or Play Store / App Store link directly in the message.</p>
+            </div>
+          </div>
+
+          <button type="submit" class="px-6 py-3 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider">
+            <i class="fa-solid fa-cloud-arrow-up mr-1.5 text-brand-greenLight"></i> Save Share Content
           </button>
         </form>
       `;
@@ -4600,14 +4656,14 @@
             <i class="fa-solid fa-chevron-right text-xs text-slate-400 shrink-0"></i>
           </button>
 
-          <button type="button" onclick="openShareAppModal()" class="w-full py-3.5 last:pb-1 flex items-center justify-between text-left hover:text-brand-blue transition">
+          <button type="button" onclick="triggerShareAppIntent()" class="w-full py-3.5 last:pb-1 flex items-center justify-between text-left hover:text-brand-blue transition">
             <span class="flex items-center gap-3 min-w-0">
               <span class="w-9 h-9 rounded-xl bg-sky-50 text-brand-blue flex items-center justify-center shrink-0">
                 <i class="fa-solid fa-share-nodes"></i>
               </span>
               <span class="min-w-0">
                 <span class="block font-display font-bold text-brand-blueDeep">Share App</span>
-                <span class="block text-xs text-slate-500 truncate">Share DailyCab with a contact via Contacts, WhatsApp, or SMS</span>
+                <span class="block text-xs text-slate-500 truncate">Share DailyCab with a contact using auto-filled invite</span>
               </span>
             </span>
             <i class="fa-solid fa-chevron-right text-xs text-slate-400 shrink-0"></i>
@@ -4782,10 +4838,13 @@
   };
 
   function getShareAppPayload() {
-    const shareUrl = 'https://dailycab.co.in';
-    const title = 'DailyCab — Shrirampur ⇄ Pune Daily Cab & Parcel App';
-    const text = `Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab: ${shareUrl}`;
-    return { title, text, url: shareUrl };
+    const cfg = (state && state.backendConfig) || {};
+    const title = String(cfg.shareAppTitle || 'DailyCab — Daily Cab & Parcel App').trim() || 'DailyCab — Daily Cab & Parcel App';
+    const text = String(
+      cfg.shareAppMessage ||
+      'Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab: https://dailycab.co.in'
+    ).trim();
+    return { title, text };
   }
 
   function copyTextToClipboard(text) {
@@ -4812,112 +4871,9 @@
     }
   }
 
-  window.openShareAppModal = function () {
+  window.triggerShareAppIntent = async function () {
     const user = getCurrentUser();
     if (!user) return;
-    const payload = getShareAppPayload();
-    const modalRoot = document.getElementById('modal-root');
-    const modalCard = document.getElementById('modal-card');
-    modalRoot.classList.remove('hidden');
-    modalRoot.classList.add('flex');
-
-    modalCard.innerHTML = `
-      <div class="space-y-4">
-        <div class="flex items-start justify-between gap-2">
-          <div>
-            <span class="text-[11px] font-bold uppercase tracking-wider text-brand-blue">Invite Friends &amp; Family</span>
-            <h3 class="font-display font-bold text-xl text-brand-blueDeep">Share DailyCab App</h3>
-          </div>
-          <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-blue-50 text-brand-blueDeep flex items-center justify-center">
-            <i class="fa-solid fa-xmark"></i>
-          </button>
-        </div>
-
-        <div class="rounded-2xl p-4 bg-blue-50/70 border border-blue-200 space-y-1.5">
-          <div class="text-xs font-bold text-brand-blueDeep">Invite Message Preview</div>
-          <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(payload.text)}</p>
-        </div>
-
-        <div class="space-y-2">
-          <div class="flex items-center justify-between gap-2">
-            <label for="share-contact-phone" class="block text-xs font-semibold text-slate-700">Share with a Contact (Optional Mobile Number)</label>
-            <button type="button" onclick="pickShareContact()"
-              class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-brand-blue text-[11px] font-bold transition">
-              <i class="fa-solid fa-address-book"></i>Pick from Contacts
-            </button>
-          </div>
-          <div class="flex items-center rounded-xl bg-slate-50 border border-blue-200 overflow-hidden focus-within:border-brand-blue">
-            <span class="px-3 py-2.5 text-xs font-bold text-slate-500 bg-blue-50/70 border-r border-blue-100">+91</span>
-            <input id="share-contact-phone" type="tel" inputmode="numeric" maxlength="14" placeholder="Enter 10-digit number or pick contact"
-              oninput="this.value = this.value.replace(/[^0-9+\\s-]/g, '')"
-              class="w-full px-3 py-2.5 bg-transparent text-sm text-slate-900 focus:outline-none">
-          </div>
-          <p id="share-selected-contact" class="hidden text-[11px] font-semibold text-emerald-700"></p>
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-          <button type="button" onclick="shareAppViaSystem()"
-            class="sm:col-span-2 w-full py-2.5 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2">
-            <i class="fa-solid fa-share-from-square"></i>Share via Contacts / System Sheet
-          </button>
-          <button type="button" onclick="shareAppViaWhatsApp()"
-            class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wider transition flex items-center justify-center gap-2">
-            <i class="fa-brands fa-whatsapp text-sm"></i>WhatsApp
-          </button>
-          <button type="button" onclick="shareAppViaSms()"
-            class="w-full py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-brand-blueDeep font-bold text-xs uppercase tracking-wider transition flex items-center justify-center gap-2">
-            <i class="fa-solid fa-comment-sms text-sm"></i>SMS / Messages
-          </button>
-        </div>
-
-        <button type="button" onclick="copyShareAppInvite()"
-          class="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs uppercase tracking-wider transition flex items-center justify-center gap-2">
-          <i class="fa-regular fa-copy"></i>Copy App Invite Link
-        </button>
-      </div>
-    `;
-  };
-
-  window.pickShareContact = async function () {
-    const phoneInput = document.getElementById('share-contact-phone');
-    const selectedLabel = document.getElementById('share-selected-contact');
-    try {
-      if (window.DailyCabNativeBridge && typeof window.DailyCabNativeBridge.pickContact === 'function') {
-        const picked = await window.DailyCabNativeBridge.pickContact();
-        if (picked && picked.phone) {
-          const clean = normalizePhone(picked.phone);
-          if (phoneInput) phoneInput.value = clean;
-          if (selectedLabel) {
-            selectedLabel.textContent = `Selected contact: ${picked.name ? picked.name + ' • ' : ''}${clean}`;
-            selectedLabel.classList.remove('hidden');
-          }
-          return;
-        }
-      }
-      if (navigator.contacts && typeof navigator.contacts.select === 'function') {
-        const contacts = await navigator.contacts.select(['name', 'tel'], { multiple: false });
-        if (Array.isArray(contacts) && contacts.length > 0) {
-          const first = contacts[0];
-          const rawTel = Array.isArray(first.tel) ? first.tel[0] : (first.tel || '');
-          const clean = normalizePhone(rawTel);
-          const name = Array.isArray(first.name) ? first.name[0] : (first.name || '');
-          if (phoneInput && clean) phoneInput.value = clean;
-          if (selectedLabel && (name || clean)) {
-            selectedLabel.textContent = `Selected contact: ${[name, clean].filter(Boolean).join(' • ')}`;
-            selectedLabel.classList.remove('hidden');
-          }
-          return;
-        }
-        return;
-      }
-    } catch (e) {
-      if (e && e.name === 'AbortError') return;
-    }
-    showToast('Direct Contacts picker is available on supported mobile devices. Use System Sheet, WhatsApp, or enter a 10-digit number.', 'info');
-    if (phoneInput) phoneInput.focus();
-  };
-
-  window.shareAppViaSystem = async function () {
     const payload = getShareAppPayload();
     try {
       if (window.DailyCabNativeBridge && typeof window.DailyCabNativeBridge.shareApp === 'function') {
@@ -4933,47 +4889,19 @@
         return;
       }
       if (navigator.share && typeof navigator.share === 'function') {
-        await navigator.share({ title: payload.title, text: payload.text, url: payload.url });
-        showToast('Thanks for sharing DailyCab!', 'success');
+        await navigator.share({ title: payload.title, text: payload.text });
         return;
       }
     } catch (e) {
       if (e && e.name === 'AbortError') return;
     }
     const copied = await copyTextToClipboard(payload.text);
-    showToast(copied ? 'App invite copied! Paste it to share with your contact.' : 'Use WhatsApp, SMS, or Copy App Invite Link below.', copied ? 'info' : 'error');
-  };
-
-  window.shareAppViaWhatsApp = function () {
-    const payload = getShareAppPayload();
-    const raw = document.getElementById('share-contact-phone')?.value || '';
-    const clean = normalizePhone(raw);
-    if (raw.trim() && clean.length !== 10) {
-      showToast('Enter a valid 10-digit mobile number or leave blank to pick a WhatsApp contact.', 'error');
-      return;
-    }
-    const waUrl = clean.length === 10
-      ? `https://wa.me/91${clean}?text=${encodeURIComponent(payload.text)}`
-      : `https://wa.me/?text=${encodeURIComponent(payload.text)}`;
-    window.open(waUrl, '_blank', 'noopener,noreferrer');
-  };
-
-  window.shareAppViaSms = function () {
-    const payload = getShareAppPayload();
-    const raw = document.getElementById('share-contact-phone')?.value || '';
-    const clean = normalizePhone(raw);
-    if (raw.trim() && clean.length !== 10) {
-      showToast('Enter a valid 10-digit mobile number or leave blank to pick a contact in Messages.', 'error');
-      return;
-    }
-    const target = clean.length === 10 ? `+91${clean}` : '';
-    window.location.href = `sms:${target}?body=${encodeURIComponent(payload.text)}`;
-  };
-
-  window.copyShareAppInvite = async function () {
-    const payload = getShareAppPayload();
-    const ok = await copyTextToClipboard(payload.text);
-    showToast(ok ? 'App invite link copied cleanly.' : 'Could not copy automatically. Please copy the message above.', ok ? 'success' : 'error');
+    showToast(
+      copied
+        ? 'Share message copied to clipboard. Select a contact app to paste & send!'
+        : 'Device share sheet is unavailable in this browser.',
+      copied ? 'info' : 'error'
+    );
   };
 
   window.handleChangeMyPin = async function (e) {

@@ -123,6 +123,8 @@ export interface BackendConfig {
   android_store_url?: string;
   ios_store_url?: string;
   update_url?: string;
+  share_app_title?: string;
+  share_app_message?: string;
   app_version: string;
 }
 
@@ -146,6 +148,8 @@ export interface AppSplashConfig {
   ios_store_url: string;
   store_url: string;
   update_url: string;
+  share_app_title?: string;
+  share_app_message?: string;
   rejection_reasons: string[];
   booking_rules: string[];
   parcel_rules: string[];
