@@ -256,7 +256,10 @@ export default function AdminRulesSection({ config, isSuperAdmin, onSaveConfig }
     config.share_app_title || 'DailyCab — Daily Cab & Parcel App'
   );
   const [shareAppMessage, setShareAppMessage] = useState(
-    config.share_app_message || 'Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab: https://dailycab.co.in'
+    config.share_app_message || 'Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab!'
+  );
+  const [shareAppUrl, setShareAppUrl] = useState(
+    config.share_app_url || 'https://dailycab.co.in'
   );
 
   const reasons = config.rejection_reasons && config.rejection_reasons.length > 0 ? config.rejection_reasons : [...REJECTION_REASONS];
@@ -623,15 +626,22 @@ export default function AdminRulesSection({ config, isSuperAdmin, onSaveConfig }
         <form onSubmit={(e) => {
           e.preventDefault();
           const cleanedMsg = shareAppMessage.trim();
-          if (!cleanedMsg) return;
+          const cleanedUrl = shareAppUrl.trim();
+          if (!cleanedMsg || !cleanedUrl) return;
           onSaveConfig({
             share_app_title: shareAppTitle.trim() || 'DailyCab — Daily Cab & Parcel App',
             share_app_message: cleanedMsg,
-          }, 'Share app content updated for all users!');
+            share_app_url: cleanedUrl,
+          }, 'Share app link & message updated for all users!');
         }} className="futuristic-card rounded-3xl p-5 space-y-4 max-w-3xl">
           <div>
-            <div className="text-sm font-bold text-brand-blueDeep">Share App Intent Content (Super Admin Only)</div>
-            <div className="text-[11px] text-slate-600">This message is auto-populated when any user taps Settings &rarr; Share App to share with a contact.</div>
+            <div className="text-sm font-bold text-brand-blueDeep">Share App Content &amp; Link (Super Admin Only)</div>
+            <div className="text-[11px] text-slate-600">Configure the application link and invite message auto-populated inside OS Share Intent (WhatsApp, Teams, SMS, etc.) when users tap Settings &rarr; Share App.</div>
+          </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-700 mb-1">Application Link to Share *</label>
+            <input type="url" required value={shareAppUrl} onChange={(e) => setShareAppUrl(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm font-mono text-slate-900" />
           </div>
           <div>
             <label className="block text-[11px] font-semibold text-slate-700 mb-1">Share Sheet Title</label>
@@ -639,9 +649,13 @@ export default function AdminRulesSection({ config, isSuperAdmin, onSaveConfig }
               className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
           </div>
           <div>
-            <label className="block text-[11px] font-semibold text-slate-700 mb-1">Auto-Populated Invite Message *</label>
-            <textarea rows={4} required value={shareAppMessage} onChange={(e) => setShareAppMessage(e.target.value)}
+            <label className="block text-[11px] font-semibold text-slate-700 mb-1">Predefined Invite Message Content *</label>
+            <textarea rows={3} required value={shareAppMessage} onChange={(e) => setShareAppMessage(e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900" />
+          </div>
+          <div className="rounded-2xl p-3.5 bg-blue-50/70 border border-blue-200 text-xs text-slate-700 whitespace-pre-line">
+            <div className="text-[10px] font-bold uppercase text-brand-blue mb-1">Pre-Filled Share Intent Preview</div>
+            {shareAppMessage.includes(shareAppUrl) ? shareAppMessage : `${shareAppMessage}\n${shareAppUrl}`}
           </div>
           <button type="submit" className="px-6 py-3 rounded-xl btn-bio-electric text-xs font-bold uppercase">
             Save Share Content

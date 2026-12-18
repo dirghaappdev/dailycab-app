@@ -3473,14 +3473,20 @@
       return;
     }
     const title = (document.getElementById('cfg-share-title')?.value || '').trim();
+    const shareUrl = (document.getElementById('cfg-share-url')?.value || '').trim();
     const message = (document.getElementById('cfg-share-message')?.value || '').trim();
+    if (!shareUrl || !/^https?:\/\//i.test(shareUrl)) {
+      showToast('Enter a valid application link starting with https:// or http://.', 'error');
+      return;
+    }
     if (!message) {
       showToast('Invite message is required.', 'error');
       return;
     }
     state.backendConfig.shareAppTitle = title || 'DailyCab — Daily Cab & Parcel App';
+    state.backendConfig.shareAppUrl = shareUrl;
     state.backendConfig.shareAppMessage = message;
-    showToast('Share app content updated for all users!', 'success');
+    showToast('Share app link & message updated for all users!', 'success');
     saveAndRender();
   };
 
@@ -3903,11 +3909,18 @@
       bodyHtml = `
         <form onsubmit="saveShareAppConfig(event)" class="futuristic-card rounded-3xl p-6 space-y-5">
           <div>
-            <h2 class="font-display font-bold text-base text-brand-blueDeep">Share App Intent Content (Super Admin Only)</h2>
-            <p class="text-xs text-slate-600 mt-0.5">This message is auto-populated when any user taps <strong>Settings &rarr; Share App</strong> to share with a contact.</p>
+            <h2 class="font-display font-bold text-base text-brand-blueDeep">Share App Content &amp; Link (Super Admin Only)</h2>
+            <p class="text-xs text-slate-600 mt-0.5">Configure the application link and invite message auto-populated inside OS Share Intent (WhatsApp, Teams, SMS, Mail, etc.) when users tap <strong>Settings &rarr; Share App</strong>.</p>
           </div>
 
           <div class="space-y-4">
+            <div>
+              <label for="cfg-share-url" class="block text-xs font-semibold text-slate-700 mb-1">Application Link to Share *</label>
+              <input id="cfg-share-url" type="url" required value="${escapeHtml(currentShare.url)}" placeholder="https://dailycab.co.in"
+                oninput="updateSharePreviewText()"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm font-mono text-slate-900">
+            </div>
+
             <div>
               <label for="cfg-share-title" class="block text-xs font-semibold text-slate-700 mb-1">Share Sheet Title</label>
               <input id="cfg-share-title" type="text" required value="${escapeHtml(currentShare.title)}" placeholder="DailyCab — Daily Cab & Parcel App"
@@ -3915,10 +3928,15 @@
             </div>
 
             <div>
-              <label for="cfg-share-message" class="block text-xs font-semibold text-slate-700 mb-1">Auto-Populated Invite Message *</label>
-              <textarea id="cfg-share-message" rows="4" required placeholder="Book daily shared cabs & fast parcel delivery..."
+              <label for="cfg-share-message" class="block text-xs font-semibold text-slate-700 mb-1">Predefined Invite Message Content *</label>
+              <textarea id="cfg-share-message" rows="3" required placeholder="Book daily shared cabs & fast parcel delivery..."
+                oninput="updateSharePreviewText()"
                 class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-blue-200 text-sm text-slate-900">${escapeHtml(currentShare.text)}</textarea>
-              <p class="text-[11px] text-slate-500 mt-1">Include your website or Play Store / App Store link directly in the message.</p>
+            </div>
+
+            <div class="rounded-2xl p-4 bg-blue-50/70 border border-blue-200 space-y-1">
+              <div class="text-[11px] font-bold uppercase tracking-wider text-brand-blue">Pre-Filled Share Intent Preview</div>
+              <p id="cfg-share-preview" class="text-xs text-slate-700 whitespace-pre-line leading-relaxed">${escapeHtml(currentShare.fullText)}</p>
             </div>
           </div>
 
@@ -4838,14 +4856,31 @@
     hydratePinOtpFields(modalCard);
   };
 
+  function buildCombinedShareText(message, url) {
+    const msg = String(message || '').trim();
+    const link = String(url || '').trim();
+    if (!link) return msg;
+    if (msg && msg.includes(link)) return msg;
+    return msg ? `${msg}\n${link}` : link;
+  }
+
+  window.updateSharePreviewText = function () {
+    const msg = document.getElementById('cfg-share-message')?.value || '';
+    const link = document.getElementById('cfg-share-url')?.value || '';
+    const previewEl = document.getElementById('cfg-share-preview');
+    if (previewEl) previewEl.textContent = buildCombinedShareText(msg, link);
+  };
+
   function getShareAppPayload() {
     const cfg = (state && state.backendConfig) || {};
     const title = String(cfg.shareAppTitle || 'DailyCab — Daily Cab & Parcel App').trim() || 'DailyCab — Daily Cab & Parcel App';
     const text = String(
       cfg.shareAppMessage ||
-      'Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab: https://dailycab.co.in'
+      'Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab!'
     ).trim();
-    return { title, text };
+    const url = String(cfg.shareAppUrl || 'https://dailycab.co.in').trim() || 'https://dailycab.co.in';
+    const fullText = buildCombinedShareText(text, url);
+    return { title, text, url, fullText };
   }
 
   function copyTextToClipboard(text) {
@@ -4882,7 +4917,7 @@
         return;
       }
       if (window.AndroidBridge && typeof window.AndroidBridge.shareText === 'function') {
-        window.AndroidBridge.shareText(payload.text);
+        window.AndroidBridge.shareText(payload.fullText);
         return;
       }
       if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.DailyCabNative) {
@@ -4890,16 +4925,19 @@
         return;
       }
       if (navigator.share && typeof navigator.share === 'function') {
-        await navigator.share({ title: payload.title, text: payload.text });
+        const shareData = payload.text.includes(payload.url)
+          ? { title: payload.title, text: payload.fullText }
+          : { title: payload.title, text: payload.text, url: payload.url };
+        await navigator.share(shareData);
         return;
       }
     } catch (e) {
       if (e && e.name === 'AbortError') return;
     }
-    const copied = await copyTextToClipboard(payload.text);
+    const copied = await copyTextToClipboard(payload.fullText);
     showToast(
       copied
-        ? 'Share message copied to clipboard. Select a contact app to paste & send!'
+        ? 'Share message & link copied to clipboard. Select Teams, WhatsApp, or any contact app to send!'
         : 'Device share sheet is unavailable in this browser.',
       copied ? 'info' : 'error'
     );

@@ -125,6 +125,7 @@ export interface BackendConfig {
   update_url?: string;
   share_app_title?: string;
   share_app_message?: string;
+  share_app_url?: string;
   app_version: string;
 }
 
@@ -150,6 +151,7 @@ export interface AppSplashConfig {
   update_url: string;
   share_app_title?: string;
   share_app_message?: string;
+  share_app_url?: string;
   rejection_reasons: string[];
   booking_rules: string[];
   parcel_rules: string[];

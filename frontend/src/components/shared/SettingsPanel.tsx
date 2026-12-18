@@ -9,7 +9,8 @@ import CitySelect from '@/components/CitySelect';
 
 const DEFAULT_SHARE_TITLE = 'DailyCab — Daily Cab & Parcel App';
 const DEFAULT_SHARE_MESSAGE =
-  'Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab: https://dailycab.co.in';
+  'Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab!';
+const DEFAULT_SHARE_URL = 'https://dailycab.co.in';
 
 export default function SettingsPanel() {
   const { user, token, refreshUser, logout } = useAuth();
@@ -27,12 +28,14 @@ export default function SettingsPanel() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [shareTitle, setShareTitle] = useState(DEFAULT_SHARE_TITLE);
   const [shareMessage, setShareMessage] = useState(DEFAULT_SHARE_MESSAGE);
+  const [shareUrl, setShareUrl] = useState(DEFAULT_SHARE_URL);
 
   useEffect(() => {
     api.getAppConfig(30, 'web')
       .then((cfg) => {
         if (cfg.share_app_title) setShareTitle(cfg.share_app_title);
         if (cfg.share_app_message) setShareMessage(cfg.share_app_message);
+        if (cfg.share_app_url) setShareUrl(cfg.share_app_url);
       })
       .catch(() => {});
   }, []);
@@ -41,21 +44,23 @@ export default function SettingsPanel() {
 
   const handleShareIntent = async () => {
     setMessage('');
+    const cfg = await api.getAppConfig(30, 'web').catch(() => null);
+    const title = (cfg?.share_app_title || shareTitle || DEFAULT_SHARE_TITLE).trim();
+    const text = (cfg?.share_app_message || shareMessage || DEFAULT_SHARE_MESSAGE).trim();
+    const url = (cfg?.share_app_url || shareUrl || DEFAULT_SHARE_URL).trim();
+    const fullText = url && !text.includes(url) ? `${text}\n${url}` : text;
     try {
-      const cfg = await api.getAppConfig(30, 'web').catch(() => null);
-      const title = (cfg?.share_app_title || shareTitle || DEFAULT_SHARE_TITLE).trim();
-      const text = (cfg?.share_app_message || shareMessage || DEFAULT_SHARE_MESSAGE).trim();
       if (typeof navigator.share === 'function') {
-        await navigator.share({ title, text });
+        await navigator.share(text.includes(url) ? { title, text: fullText } : { title, text, url });
         return;
       }
-      await navigator.clipboard.writeText(text);
-      setMessage('Share message copied to clipboard. Select a contact app to paste & send.');
+      await navigator.clipboard.writeText(fullText);
+      setMessage('Share message & link copied to clipboard. Select Teams, WhatsApp, or any contact app to send.');
     } catch (err: unknown) {
       if (err instanceof Error && err.name === 'AbortError') return;
       try {
-        await navigator.clipboard.writeText(shareMessage);
-        setMessage('Share message copied to clipboard. Select a contact app to paste & send.');
+        await navigator.clipboard.writeText(fullText);
+        setMessage('Share message & link copied to clipboard. Select Teams, WhatsApp, or any contact app to send.');
       } catch {
         setMessage('Device share sheet is unavailable in this browser.');
       }

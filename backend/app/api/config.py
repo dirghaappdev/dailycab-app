@@ -75,8 +75,9 @@ def get_app_splash_config(
         share_app_title=(cfg.share_app_title or "DailyCab — Daily Cab & Parcel App").strip(),
         share_app_message=(
             cfg.share_app_message
-            or "Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab: https://dailycab.co.in"
+            or "Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab!"
         ).strip(),
+        share_app_url=(cfg.share_app_url or "https://dailycab.co.in").strip(),
         rejection_reasons=cfg.rejection_reasons or DEFAULT_REJECTION_REASONS,
         booking_rules=cfg.booking_rules or [],
         parcel_rules=cfg.parcel_rules or [],
@@ -133,6 +134,7 @@ def update_backend_rules(
             payload.update_url,
             payload.share_app_title,
             payload.share_app_message,
+            payload.share_app_url,
         )
     )
     if version_fields_sent:
@@ -174,6 +176,11 @@ def update_backend_rules(
             if not cleaned_share:
                 raise HTTPException(status_code=400, detail="Share app message cannot be empty.")
             cfg.share_app_message = cleaned_share
+        if payload.share_app_url is not None:
+            cleaned_url = payload.share_app_url.strip()
+            if not cleaned_url:
+                raise HTTPException(status_code=400, detail="Share app URL cannot be empty.")
+            cfg.share_app_url = cleaned_url
 
     db.commit()
     db.refresh(cfg)

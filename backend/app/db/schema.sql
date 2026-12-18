@@ -155,7 +155,8 @@ CREATE TABLE IF NOT EXISTS backend_config (
   ios_store_url VARCHAR(255) NOT NULL DEFAULT 'https://apps.apple.com/app/dailycab',
   update_url VARCHAR(255) NOT NULL DEFAULT 'https://play.google.com/store/apps/details?id=in.co.dailycab',
   share_app_title VARCHAR(160) NOT NULL DEFAULT 'DailyCab — Daily Cab & Parcel App',
-  share_app_message TEXT NOT NULL DEFAULT 'Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab: https://dailycab.co.in',
+  share_app_message TEXT NOT NULL DEFAULT 'Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab!',
+  share_app_url VARCHAR(255) NOT NULL DEFAULT 'https://dailycab.co.in',
   app_version VARCHAR(32) NOT NULL DEFAULT '2.0.0',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

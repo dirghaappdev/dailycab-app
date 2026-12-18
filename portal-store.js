@@ -205,7 +205,8 @@
         iosStoreUrl: 'https://apps.apple.com/app/dailycab',
         updateUrl: 'https://play.google.com/store/apps/details?id=in.co.dailycab',
         shareAppTitle: 'DailyCab — Daily Cab & Parcel App',
-        shareAppMessage: 'Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab: https://dailycab.co.in',
+        shareAppMessage: 'Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab!',
+        shareAppUrl: 'https://dailycab.co.in',
         // Comparison baseline for passenger savings analytics
         alternativeTravelBaselinePerTrip: 1150, // average private cab share / multi-leg bus+auto cost
         popularCities: [
@@ -353,7 +354,8 @@
       iosStoreUrl: 'ios_store_url',
       updateUrl: 'update_url',
       shareAppTitle: 'share_app_title',
-      shareAppMessage: 'share_app_message'
+      shareAppMessage: 'share_app_message',
+      shareAppUrl: 'share_app_url'
     }
   };
 
@@ -615,7 +617,7 @@
       const cfgSerialized = JSON.stringify(cfgRow);
       if (replaceAll || cloudSnapshot.backendConfig !== cfgSerialized) {
         let { error } = await supabaseClient.from('backend_config').upsert(cfgRow);
-        if (error && /rejection_reasons|soft_update_enabled|soft_update_version_code|force_update_enabled|force_update_version_code|soft_update_message|force_update_message|version_code|android_store_url|ios_store_url|update_policy|update_message|update_url|share_app_title|share_app_message/.test(String(error.message || ''))) {
+        if (error && /rejection_reasons|soft_update_enabled|soft_update_version_code|force_update_enabled|force_update_version_code|soft_update_message|force_update_message|version_code|android_store_url|ios_store_url|update_policy|update_message|update_url|share_app_title|share_app_message|share_app_url/.test(String(error.message || ''))) {
           const fallbackCfgRow = { ...cfgRow };
           delete fallbackCfgRow.rejection_reasons;
           delete fallbackCfgRow.soft_update_enabled;
@@ -632,6 +634,7 @@
           delete fallbackCfgRow.update_url;
           delete fallbackCfgRow.share_app_title;
           delete fallbackCfgRow.share_app_message;
+          delete fallbackCfgRow.share_app_url;
           ({ error } = await supabaseClient.from('backend_config').upsert(fallbackCfgRow));
         }
         if (error) throw error;
@@ -1796,7 +1799,8 @@
       storeUrl,
       updateUrl: storeUrl,
       shareAppTitle: String(cfg?.shareAppTitle || 'DailyCab — Daily Cab & Parcel App'),
-      shareAppMessage: String(cfg?.shareAppMessage || 'Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab: https://dailycab.co.in'),
+      shareAppMessage: String(cfg?.shareAppMessage || 'Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab!'),
+      shareAppUrl: String(cfg?.shareAppUrl || 'https://dailycab.co.in'),
       rejectionReasons: Array.isArray(cfg?.rejectionReasons) && cfg.rejectionReasons.length ? cfg.rejectionReasons : [...REJECTION_REASONS],
       bookingRules: Array.isArray(cfg?.bookingRules) ? cfg.bookingRules : [],
       parcelRules: Array.isArray(cfg?.parcelRules) ? cfg.parcelRules : [],
@@ -1824,7 +1828,8 @@
           const softMsg = data.soft_update_message || data.update_message || localCfg.softUpdateMessage;
           const forceMsg = data.force_update_message || data.update_message || localCfg.forceUpdateMessage;
           const shareTitle = data.share_app_title || localCfg.shareAppTitle || 'DailyCab — Daily Cab & Parcel App';
-          const shareMsg = data.share_app_message || localCfg.shareAppMessage || 'Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab: https://dailycab.co.in';
+          const shareMsg = data.share_app_message || localCfg.shareAppMessage || 'Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab!';
+          const shareUrl = data.share_app_url || localCfg.shareAppUrl || 'https://dailycab.co.in';
           const resolvedType = isMobileNative ? (data.update_type || 'none') : 'none';
           const resolvedSoft = isMobileNative && resolvedType === 'soft' && Boolean(data.soft_update);
           const resolvedForce = isMobileNative && resolvedType === 'force' && Boolean(data.force_update);
@@ -1842,6 +1847,7 @@
               cached.backendConfig.iosStoreUrl = iosUrl;
               cached.backendConfig.shareAppTitle = shareTitle;
               cached.backendConfig.shareAppMessage = shareMsg;
+              cached.backendConfig.shareAppUrl = shareUrl;
               localStorage.setItem(STORAGE_KEY, JSON.stringify(cached));
             }
           } catch (e) {}
@@ -1867,6 +1873,7 @@
             updateUrl: data.update_url || data.store_url || (plat === 'ios' ? iosUrl : androidUrl),
             shareAppTitle: shareTitle,
             shareAppMessage: shareMsg,
+            shareAppUrl: shareUrl,
             rejectionReasons: Array.isArray(data.rejection_reasons) && data.rejection_reasons.length ? data.rejection_reasons : [...REJECTION_REASONS],
             bookingRules: Array.isArray(data.booking_rules) ? data.booking_rules : localCfg.bookingRules,
             parcelRules: Array.isArray(data.parcel_rules) ? data.parcel_rules : localCfg.parcelRules,

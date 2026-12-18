@@ -277,7 +277,8 @@ class BackendConfigOut(BaseModel):
     ios_store_url: str = "https://apps.apple.com/app/dailycab"
     update_url: str = "https://play.google.com/store/apps/details?id=in.co.dailycab"
     share_app_title: str = "DailyCab — Daily Cab & Parcel App"
-    share_app_message: str = "Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab: https://dailycab.co.in"
+    share_app_message: str = "Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab!"
+    share_app_url: str = "https://dailycab.co.in"
     app_version: str
 
 
@@ -302,6 +303,7 @@ class BackendConfigUpdateRequest(BaseModel):
     update_url: Optional[str] = None
     share_app_title: Optional[str] = None
     share_app_message: Optional[str] = None
+    share_app_url: Optional[str] = None
 
 
 class AppSplashConfigOut(BaseModel):
@@ -325,7 +327,8 @@ class AppSplashConfigOut(BaseModel):
     store_url: str
     update_url: str
     share_app_title: str = "DailyCab — Daily Cab & Parcel App"
-    share_app_message: str = "Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab: https://dailycab.co.in"
+    share_app_message: str = "Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab!"
+    share_app_url: str = "https://dailycab.co.in"
     rejection_reasons: List[str] = Field(default_factory=list)
     booking_rules: List[str] = Field(default_factory=list)
     parcel_rules: List[str] = Field(default_factory=list)

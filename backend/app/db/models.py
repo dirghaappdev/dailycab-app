@@ -200,7 +200,12 @@ class BackendConfig(Base):
     share_app_message = Column(
         Text,
         nullable=False,
-        default="Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab: https://dailycab.co.in",
+        default="Book daily shared cabs & fast parcel delivery between Shrirampur, Sangamner, Ahilyanagar & Pune on DailyCab!",
+    )
+    share_app_url = Column(
+        String(255),
+        nullable=False,
+        default="https://dailycab.co.in",
     )
     app_version = Column(String(32), nullable=False, default="2.0.0")
     updated_at = Column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
