@@ -852,6 +852,7 @@
     resetAuthToPhone();
     notifiedInitUserId = null;
     seenNotificationIds.clear();
+    pendingReadNotificationIds.clear();
     latestNotificationData = { unreadCount: 0, notifications: [], devices: [] };
     updateNotificationBadge(0);
     document.body.classList.remove('mobile-preview-mode');
@@ -5203,6 +5204,7 @@
 
   let latestNotificationData = { unreadCount: 0, notifications: [], devices: [] };
   let seenNotificationIds = new Set();
+  const pendingReadNotificationIds = new Set();
   let notifiedInitUserId = null;
   let lastSyncedNotifAt = 0;
   let registeredPushTokenKey = '';
@@ -5253,7 +5255,16 @@
     const res = await Store.listNotifications(user.id, 30);
     if (!res || !res.ok) return;
 
-    const list = Array.isArray(res.notifications) ? res.notifications : [];
+    const list = (Array.isArray(res.notifications) ? res.notifications : []).map(item => {
+      if (pendingReadNotificationIds.has(item.id)) {
+        if (item.isRead) {
+          pendingReadNotificationIds.delete(item.id);
+          return item;
+        }
+        return { ...item, isRead: true };
+      }
+      return item;
+    });
     const isInitialForUser = notifiedInitUserId !== user.id;
 
     if (isInitialForUser) {
@@ -5270,8 +5281,12 @@
       });
     }
 
+    const effectiveUnreadCount = list.some(n => pendingReadNotificationIds.has(n.id))
+      ? list.filter(n => !n.isRead).length
+      : Number(res.unreadCount || 0);
+
     latestNotificationData = {
-      unreadCount: Number(res.unreadCount || 0),
+      unreadCount: effectiveUnreadCount,
       notifications: list,
       devices: Array.isArray(res.devices) ? res.devices : []
     };
@@ -5400,11 +5415,13 @@
   function renderNotificationsView(user) {
     const allList = Array.isArray(latestNotificationData.notifications) ? latestNotificationData.notifications : [];
     const unreadCount = allList.filter(n => !n.isRead).length;
+    const readCount = allList.length - unreadCount;
     const isAdmin = user && (user.role === 'admin' || user.role === 'superadmin');
     const browserPerm = typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
 
     const filtered = allList.filter(n => {
       if (notificationFilter === 'unread') return !n.isRead;
+      if (notificationFilter === 'read') return Boolean(n.isRead);
       if (notificationFilter === 'offers') return isOfferNotification(n);
       if (notificationFilter === 'updates') return !isOfferNotification(n);
       return true;
@@ -5413,6 +5430,7 @@
     const filters = [
       { id: 'all', label: `All (${allList.length})` },
       { id: 'unread', label: `Unread (${unreadCount})` },
+      { id: 'read', label: `Read (${readCount})` },
       { id: 'offers', label: 'Offers' },
       { id: 'updates', label: 'Trips & Updates' }
     ];
@@ -5495,11 +5513,12 @@
             const timeLabel = formatNotificationTimestamp(n.createdAt);
 
             return `
-              <button type="button" onclick="handleNotificationClick('${escapeHtml(n.id)}')"
-                class="w-full text-left rounded-2xl p-4 border transition flex items-start gap-3.5 hover:border-brand-blue hover:shadow-sm ${
+              <div role="button" tabindex="0" onclick="handleNotificationClick('${escapeHtml(n.id)}')"
+                onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();handleNotificationClick('${escapeHtml(n.id)}');}"
+                class="w-full text-left rounded-2xl p-4 border transition cursor-pointer flex items-start gap-3.5 hover:border-brand-blue hover:shadow-sm ${
                   isOffer
-                    ? (n.isRead ? 'bg-amber-50/40 border-amber-200' : 'bg-gradient-to-r from-emerald-50 to-amber-50 border-emerald-300 shadow-sm')
-                    : (n.isRead ? 'bg-white border-blue-100' : 'bg-blue-50/70 border-blue-300 shadow-sm')
+                    ? (n.isRead ? 'bg-amber-50/40 border-amber-200 opacity-85' : 'bg-gradient-to-r from-emerald-50 to-amber-50 border-emerald-300 border-l-4 border-l-brand-green shadow-sm')
+                    : (n.isRead ? 'bg-white border-blue-100 opacity-85' : 'bg-blue-50/70 border-blue-300 border-l-4 border-l-brand-blue shadow-sm')
                 }">
                 <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
                   isOffer
@@ -5514,24 +5533,34 @@
                 <div class="flex-1 min-w-0 space-y-1">
                   <div class="flex items-start justify-between gap-2">
                     <div class="flex flex-wrap items-center gap-1.5">
-                      <span class="font-display font-bold text-sm text-brand-blueDeep">${escapeHtml(n.title)}</span>
+                      <span class="font-display ${n.isRead ? 'font-semibold text-slate-700' : 'font-bold text-brand-blueDeep'} text-sm">${escapeHtml(n.title)}</span>
                       ${isOffer ? '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black uppercase">Offer</span>' : ''}
-                      ${!n.isRead ? '<span class="w-2 h-2 rounded-full bg-brand-blue inline-block" title="Unread"></span>' : ''}
+                      ${!n.isRead
+                        ? '<span class="px-2 py-0.5 rounded-full bg-brand-blue text-white text-[10px] font-bold">Unread</span>'
+                        : '<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[10px] font-semibold inline-flex items-center gap-1"><i class="fa-solid fa-check text-[9px] text-emerald-600"></i>Read</span>'}
                     </div>
                     ${timeLabel ? `<span class="text-[11px] text-slate-400 shrink-0">${escapeHtml(timeLabel)}</span>` : ''}
                   </div>
 
-                  <p class="text-xs text-slate-700 leading-relaxed">${escapeHtml(n.body)}</p>
+                  <p class="text-xs ${n.isRead ? 'text-slate-600' : 'text-slate-800'} leading-relaxed">${escapeHtml(n.body)}</p>
 
                   <div class="flex items-center justify-between gap-2 pt-1 flex-wrap">
-                    ${promoCode ? `<span class="px-2 py-0.5 rounded-lg bg-white border border-emerald-300 font-mono text-[11px] font-bold text-emerald-900">Code: ${escapeHtml(promoCode)}</span>` : '<span></span>'}
+                    <div class="flex items-center gap-2 flex-wrap">
+                      ${promoCode ? `<span class="px-2 py-0.5 rounded-lg bg-white border border-emerald-300 font-mono text-[11px] font-bold text-emerald-900">Code: ${escapeHtml(promoCode)}</span>` : ''}
+                      ${!n.isRead ? `
+                        <button type="button" onclick="event.stopPropagation(); handleMarkSingleNotificationRead('${escapeHtml(n.id)}')"
+                          class="px-2.5 py-0.5 rounded-lg bg-white hover:bg-blue-50 border border-blue-200 text-[11px] font-bold text-brand-blue transition">
+                          Mark read
+                        </button>
+                      ` : ''}
+                    </div>
                     <span class="text-[11px] font-bold text-brand-blue inline-flex items-center gap-1">
-                      <span>${escapeHtml(meta.ctaLabel)}</span>
+                      <span>View &amp; Open</span>
                       <i class="fa-solid fa-chevron-right text-[10px]"></i>
                     </span>
                   </div>
                 </div>
-              </button>
+              </div>
             `;
           }).join('')}
         </div>
@@ -5549,19 +5578,49 @@
 
   window.openNotificationsModal = window.openNotificationsScreen;
 
-  window.handleNotificationClick = async function (notificationId) {
+  async function markNotificationReadLocallyAndPersist(user, notificationId = null) {
+    if (!user) return;
+    const list = Array.isArray(latestNotificationData.notifications) ? latestNotificationData.notifications : [];
+    let changed = false;
+
+    list.forEach(item => {
+      if (!notificationId || item.id === notificationId) {
+        if (!item.isRead) changed = true;
+        item.isRead = true;
+        pendingReadNotificationIds.add(item.id);
+      }
+    });
+    if (notificationId) pendingReadNotificationIds.add(notificationId);
+
+    if (changed) {
+      latestNotificationData.unreadCount = list.filter(item => !item.isRead).length;
+      updateNotificationBadge(latestNotificationData.unreadCount);
+      if (activeTab === 'notifications') {
+        const main = document.getElementById('main-view');
+        if (main) main.innerHTML = renderNotificationsView(user);
+      }
+    }
+
+    lastSyncedNotifAt = Date.now();
+    if (Store.markNotificationsRead) {
+      await Store.markNotificationsRead(user.id, notificationId).catch(() => {});
+    }
+  }
+
+  window.handleMarkSingleNotificationRead = async function (notificationId) {
+    const user = getCurrentUser();
+    if (!user) return;
+    await markNotificationReadLocallyAndPersist(user, notificationId);
+    showToast('Notification marked as read.', 'success');
+  };
+
+  window.openNotificationTargetScreen = function (notificationId) {
     const user = getCurrentUser();
     if (!user) return;
     const list = Array.isArray(latestNotificationData.notifications) ? latestNotificationData.notifications : [];
     const n = list.find(item => item.id === notificationId);
+    closeModal(true);
     if (!n) return;
-
-    if (!n.isRead && Store.markNotificationsRead) {
-      n.isRead = true;
-      latestNotificationData.unreadCount = Math.max(0, list.filter(item => !item.isRead).length);
-      updateHeaderNotificationBadge();
-      Store.markNotificationsRead(user.id, n.id).catch(() => {});
-    }
 
     const meta = getNotificationTargetMeta(user, n);
     if (isOfferNotification(n)) {
@@ -5580,12 +5639,100 @@
     navigateTo(targetTab);
   };
 
+  window.copyNotificationPromoCode = async function (code) {
+    if (!code) return;
+    const ok = await copyTextToClipboard(String(code));
+    showToast(ok ? `Promo code ${code} copied.` : 'Could not copy code automatically.', ok ? 'success' : 'error');
+  };
+
+  window.handleNotificationClick = async function (notificationId) {
+    const user = getCurrentUser();
+    if (!user) return;
+    const list = Array.isArray(latestNotificationData.notifications) ? latestNotificationData.notifications : [];
+    const n = list.find(item => item.id === notificationId);
+    if (!n) return;
+
+    const wasUnread = !n.isRead;
+    const meta = getNotificationTargetMeta(user, n);
+    const isOffer = isOfferNotification(n);
+    const isParcel = String(n.eventType || '').toLowerCase().includes('parcel');
+    const promoCode = n?.data?.promoCode || (isOffer ? n.referenceId : '');
+    const timeLabel = formatNotificationTimestamp(n.createdAt);
+
+    // Show details modal immediately and persist read state
+    const modalRoot = document.getElementById('modal-root');
+    const modalCard = document.getElementById('modal-card');
+    if (modalRoot && modalCard) {
+      modalRoot.classList.remove('hidden');
+      modalRoot.classList.add('flex');
+      modalCard.innerHTML = `
+        <div class="space-y-4">
+          <div class="flex items-start justify-between gap-2">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                isOffer
+                  ? 'bg-brand-green text-brand-blueDeep'
+                  : isParcel
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-blue-100 text-brand-blue'
+              }">
+                <i class="fa-solid ${isOffer ? 'fa-gift' : isParcel ? 'fa-box-open' : 'fa-car-side'}"></i>
+              </div>
+              <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold inline-flex items-center gap-1">
+                    <i class="fa-solid fa-check-double text-[9px]"></i>${wasUnread ? 'Marked Read' : 'Read'}
+                  </span>
+                  ${isOffer ? '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black uppercase">Offer</span>' : ''}
+                  ${timeLabel ? `<span class="text-[11px] text-slate-400">${escapeHtml(timeLabel)}</span>` : ''}
+                </div>
+                <h3 class="font-display font-bold text-lg text-brand-blueDeep mt-1">${escapeHtml(n.title)}</h3>
+              </div>
+            </div>
+            <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-blue-50 text-brand-blueDeep flex items-center justify-center shrink-0">
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+
+          <div class="rounded-2xl p-4 bg-slate-50 border border-blue-100 text-sm text-slate-700 leading-relaxed whitespace-pre-line">${escapeHtml(n.body)}</div>
+
+          ${promoCode ? `
+            <div class="rounded-2xl p-3.5 bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-3">
+              <div>
+                <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-800">Promo Code</div>
+                <div class="font-mono font-black text-base text-emerald-950">${escapeHtml(promoCode)}</div>
+              </div>
+              <button type="button" onclick="copyNotificationPromoCode('${escapeHtml(promoCode)}')"
+                class="px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-100 border border-emerald-300 text-xs font-bold text-emerald-800 transition">
+                <i class="fa-regular fa-copy mr-1"></i>Copy
+              </button>
+            </div>
+          ` : ''}
+
+          <div class="flex items-center gap-2.5 pt-1">
+            <button type="button" onclick="closeModal()" class="px-4 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-xs font-bold text-brand-blue transition">
+              Close
+            </button>
+            <button type="button" onclick="openNotificationTargetScreen('${escapeHtml(n.id)}')"
+              class="flex-1 py-2.5 rounded-xl btn-bio-electric font-bold text-xs uppercase tracking-wider inline-flex items-center justify-center gap-1.5">
+              <span>${escapeHtml(meta.ctaLabel)}</span>
+              <i class="fa-solid fa-arrow-right text-[11px]"></i>
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    if (wasUnread) {
+      await markNotificationReadLocallyAndPersist(user, n.id);
+    }
+  };
+
   window.handleMarkAllNotificationsRead = async function () {
     const user = getCurrentUser();
-    if (!user || !Store.markNotificationsRead) return;
-    await Store.markNotificationsRead(user.id, null);
-    await syncNotifications(true);
-    if (activeTab === 'notifications') renderApp();
+    if (!user) return;
+    await markNotificationReadLocallyAndPersist(user, null);
+    showToast('All notifications marked as read.', 'success');
   };
 
   window.handleRequestBrowserNotifications = async function () {

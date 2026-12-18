@@ -25,7 +25,9 @@ function isOfferNotification(n: AppNotification): boolean {
 
 export default function NotificationsPanel({ notifications, onRefresh, onNavigateTab, onBack }: Props) {
   const { user, token } = useAuth();
-  const [filter, setFilter] = useState<'all' | 'unread' | 'offers' | 'updates'>('all');
+  const [filter, setFilter] = useState<'all' | 'unread' | 'read' | 'offers' | 'updates'>('all');
+  const [localReadIds, setLocalReadIds] = useState<Record<string, boolean>>({});
+  const [selectedNotification, setSelectedNotification] = useState<AppNotification | null>(null);
   const [offerModalOpen, setOfferModalOpen] = useState(false);
   const [offerTitle, setOfferTitle] = useState('');
   const [offerBody, setOfferBody] = useState('');
@@ -34,10 +36,13 @@ export default function NotificationsPanel({ notifications, onRefresh, onNavigat
   const [statusMsg, setStatusMsg] = useState('');
 
   const isAdmin = user?.role === 'admin' || user?.role === 'superadmin';
-  const unreadCount = notifications.filter((n) => !n.isRead).length;
+  const normalizedList = notifications.map((n) => (localReadIds[n.id] ? { ...n, isRead: true } : n));
+  const unreadCount = normalizedList.filter((n) => !n.isRead).length;
+  const readCount = normalizedList.length - unreadCount;
 
-  const filtered = notifications.filter((n) => {
+  const filtered = normalizedList.filter((n) => {
     if (filter === 'unread') return !n.isRead;
+    if (filter === 'read') return Boolean(n.isRead);
     if (filter === 'offers') return isOfferNotification(n);
     if (filter === 'updates') return !isOfferNotification(n);
     return true;
@@ -67,13 +72,24 @@ export default function NotificationsPanel({ notifications, onRefresh, onNavigat
     return { tab: dataTab || (role === 'passenger' ? 'search' : 'overview'), cta: 'Open Screen' };
   };
 
-  const handleClickNotification = async (n: AppNotification) => {
-    if (token && !n.isRead) {
+  const markOneRead = async (n: AppNotification) => {
+    if (n.isRead) return;
+    setLocalReadIds((prev) => ({ ...prev, [n.id]: true }));
+    if (token) {
       await api.markNotificationsRead(token, n.id).catch(() => {});
       await onRefresh();
     }
+  };
+
+  const handleClickNotification = async (n: AppNotification) => {
+    setSelectedNotification({ ...n, isRead: true });
+    await markOneRead(n);
+  };
+
+  const handleNavigateFromNotification = (n: AppNotification) => {
     const { tab } = resolveDestination(n);
     const code = typeof n.data?.promoCode === 'string' ? n.data.promoCode : (n.referenceId || '');
+    setSelectedNotification(null);
     onNavigateTab(
       tab,
       isOfferNotification(n) ? { title: n.title, body: n.body, promoCode: code || undefined } : null
@@ -82,7 +98,11 @@ export default function NotificationsPanel({ notifications, onRefresh, onNavigat
 
   const handleMarkAllRead = async () => {
     if (!token) return;
+    const allIds: Record<string, boolean> = {};
+    normalizedList.forEach((n) => { allIds[n.id] = true; });
+    setLocalReadIds((prev) => ({ ...prev, ...allIds }));
     await api.markNotificationsRead(token);
+    setStatusMsg('All notifications marked as read.');
     await onRefresh();
   };
 
@@ -148,8 +168,9 @@ export default function NotificationsPanel({ notifications, onRefresh, onNavigat
 
       <div className="flex flex-wrap gap-2">
         {[
-          { id: 'all', label: `All (${notifications.length})` },
+          { id: 'all', label: `All (${normalizedList.length})` },
           { id: 'unread', label: `Unread (${unreadCount})` },
+          { id: 'read', label: `Read (${readCount})` },
           { id: 'offers', label: 'Offers' },
           { id: 'updates', label: 'Trips & Updates' },
         ].map((f) => (
@@ -173,36 +194,77 @@ export default function NotificationsPanel({ notifications, onRefresh, onNavigat
         ) : (
           filtered.map((n) => {
             const isOffer = isOfferNotification(n);
-            const { cta } = resolveDestination(n);
             const code = typeof n.data?.promoCode === 'string' ? n.data.promoCode : (isOffer ? n.referenceId : '');
             return (
-              <button key={n.id} type="button" onClick={() => handleClickNotification(n)}
-                className={`w-full text-left rounded-2xl p-4 border transition flex items-start justify-between gap-3 hover:border-brand-blue ${
+              <div key={n.id} role="button" tabIndex={0} onClick={() => handleClickNotification(n)}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleClickNotification(n); } }}
+                className={`w-full text-left rounded-2xl p-4 border cursor-pointer transition flex items-start justify-between gap-3 hover:border-brand-blue ${
                   isOffer
-                    ? (n.isRead ? 'bg-amber-50/40 border-amber-200' : 'bg-emerald-50 border-emerald-300 shadow-sm')
-                    : (n.isRead ? 'bg-white border-blue-100' : 'bg-blue-50/70 border-blue-300 shadow-sm')
+                    ? (n.isRead ? 'bg-amber-50/40 border-amber-200 opacity-85' : 'bg-emerald-50 border-emerald-300 border-l-4 border-l-brand-green shadow-sm')
+                    : (n.isRead ? 'bg-white border-blue-100 opacity-85' : 'bg-blue-50/70 border-blue-300 border-l-4 border-l-brand-blue shadow-sm')
                 }`}>
                 <div className="space-y-1 flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-bold text-sm text-brand-blueDeep">{n.title}</span>
+                    <span className={`${n.isRead ? 'font-semibold text-slate-700' : 'font-bold text-brand-blueDeep'} text-sm`}>{n.title}</span>
                     {isOffer && <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black uppercase">Offer</span>}
-                    {!n.isRead && <span className="w-2 h-2 rounded-full bg-brand-blue inline-block" />}
+                    {!n.isRead ? (
+                      <span className="px-2 py-0.5 rounded-full bg-brand-blue text-white text-[10px] font-bold">Unread</span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[10px] font-semibold">Read ✓</span>
+                    )}
                   </div>
                   <p className="text-xs text-slate-700 leading-relaxed">{n.body}</p>
                   <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
-                    {code ? (
-                      <span className="px-2 py-0.5 rounded-lg bg-white border border-emerald-300 font-mono text-[11px] font-bold text-emerald-900">
-                        Code: {code}
-                      </span>
-                    ) : <span />}
-                    <span className="text-[11px] font-bold text-brand-blue">{cta} →</span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {code && (
+                        <span className="px-2 py-0.5 rounded-lg bg-white border border-emerald-300 font-mono text-[11px] font-bold text-emerald-900">
+                          Code: {code}
+                        </span>
+                      )}
+                      {!n.isRead && (
+                        <button type="button" onClick={(e) => { e.stopPropagation(); markOneRead(n); }}
+                          className="px-2.5 py-0.5 rounded-lg bg-white border border-blue-200 text-[11px] font-bold text-brand-blue">
+                          Mark read
+                        </button>
+                      )}
+                    </div>
+                    <span className="text-[11px] font-bold text-brand-blue">View &amp; Open →</span>
                   </div>
                 </div>
-              </button>
+              </div>
             );
           })
         )}
       </div>
+
+      {selectedNotification && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-sky-900/35 p-4" onClick={() => setSelectedNotification(null)}>
+          <div className="futuristic-card rounded-3xl p-6 max-w-md w-full space-y-4" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
+                  Marked Read ✓
+                </span>
+                <h3 className="text-lg font-bold text-brand-blueDeep mt-1">{selectedNotification.title}</h3>
+              </div>
+              <button type="button" onClick={() => setSelectedNotification(null)} className="w-8 h-8 rounded-full bg-blue-50 text-brand-blueDeep font-bold">✕</button>
+            </div>
+            <div className="rounded-2xl p-4 bg-slate-50 border border-blue-100 text-sm text-slate-700 leading-relaxed whitespace-pre-line">
+              {selectedNotification.body}
+            </div>
+            <div className="flex items-center gap-2.5">
+              <button type="button" onClick={() => setSelectedNotification(null)}
+                className="px-4 py-2.5 rounded-xl bg-blue-50 text-xs font-bold text-brand-blue">
+                Close
+              </button>
+              <button type="button" onClick={() => handleNavigateFromNotification(selectedNotification)}
+                className="flex-1 py-2.5 rounded-xl btn-bio-electric text-xs font-bold uppercase">
+                {resolveDestination(selectedNotification).cta} →
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {offerModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-sky-900/35 p-4">
